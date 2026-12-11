@@ -333,7 +333,7 @@ ${d.data.map(x => `<tr><td>${tglIndo(x.tanggal, true)}</td><td>${esc(x.jam_ke)}<
   // ---------- Siswa ----------
   HAL.siswa = { judul: 'Data Siswa', f: async (el, p) => {
     const kelola = rombelKelola();
-    if (!kelola.length) throw new Error('Menu ini untuk wali kelas dan admin.');
+    if (!kelola.length && !isAdmin()) throw new Error('Menu ini untuk wali kelas dan admin.');
     const rid = isAdmin() ? (p.rombel || 'semua') : (kelola.some(r => r.id === p.rombel) ? p.rombel : kelola[0].id);
     const non = isAdmin() && p.nonaktif === '1', cari = (p.cari || '').toLowerCase();
     let data = await Api.panggil('siswa_list', { rombel_id: rid, nonaktif: non });
@@ -439,18 +439,20 @@ ${adm ? '<p class="redup">Untuk siswa lulus, pindah, atau keluar, pakai <b>Nonak
   <label>File data siswa (.json Dapodik, .xlsx, atau .csv) <input type="file" name="berkas" accept=".json,.xlsx,.xls,.csv" required></label>
   <label class="cek"><input type="checkbox" name="nonaktifkan"> Nonaktifkan siswa yang tidak ada di file ini (pakai saat impor data lengkap seluruh sekolah)</label>
   <button class="btn utama">Impor</button></form></div>
-<div class="kartu"><b>1. Dari Dapodik (Web Service JSON)</b><p class="redup">Unggah file JSON peserta didik hasil Web Service Dapodik. Rombel dibuat otomatis. Siswa dicocokkan lewat ID peserta didik, jadi impor ulang tiap semester aman. Nomor HP dari Dapodik hanya dipakai bila HP orang tua masih kosong.</p>
+<div class="kartu"><b>1. Dari Dapodik (Web Service JSON)</b><p class="redup">Unggah file JSON hasil alat <b>KLIK-AMBIL-SISWA</b>. File itu berisi siswa, guru, dan rombel: akun guru dibuat otomatis dan wali kelas langsung terisi. Rombel dibuat otomatis. Siswa dicocokkan lewat ID peserta didik, jadi impor ulang tiap semester aman. Nomor HP dari Dapodik hanya dipakai bila HP orang tua masih kosong.</p>
 <b>2. Melengkapi nomor HP orang tua lewat Excel</b><p class="redup">Di menu <a href="#/siswa">Siswa</a> klik <b>Unduh Excel</b>, isi kolom <code>nama_ortu</code> dan <code>hp_ortu</code>, lalu unggah kembali di sini. Kolom <code>id</code> jangan diubah.</p>
 <b>Penulisan nama</b><p class="redup">Nama otomatis ditulis Huruf Besar Di Awal Kata.</p><button class="btn" id="rapikan">Rapikan nama semua siswa</button></div></div>`;
     $('#rapikan').onclick = (e) => aksi(e.target, async () => pesan((await Api.panggil('siswa_rapikan')).pesan));
     $('#fI').onsubmit = (e) => { e.preventDefault(); const f = e.target; aksi($('button', f), async () => {
       const file = f.berkas.files[0];
       const nama = file.name.toLowerCase();
-      let baris = [], dapodik = false;
+      let baris = [], dapodik = false, paket = null;
       if (nama.endsWith('.json')) {
         let teks = await file.text(); teks = teks.replace(/^﻿/, '');
         let j; try { j = JSON.parse(teks); } catch (er) { throw new Error('File JSON tidak bisa dibaca. Pastikan file hasil Web Service Dapodik, bukan halaman HTML/login.'); }
-        kumpulSiswaJson(j, {}, baris); dapodik = true;
+        if (j && j.peserta_didik) { paket = j; kumpulSiswaJson(j.peserta_didik, {}, baris); } // file gabungan dari alat ambil data
+        else kumpulSiswaJson(j, {}, baris);
+        dapodik = true;
         if (!baris.length) throw new Error('File JSON terbaca, tetapi tidak ditemukan data siswa (data yang punya nama + NISN/NIPD). Pastikan yang diambil adalah data Peserta Didik.');
       } else {
         await muatSkrip('assets/xlsx.full.min.js');
@@ -459,12 +461,31 @@ ${adm ? '<p class="redup">Untuk siswa lulus, pindah, atau keluar, pakai <b>Nonak
       }
       const rows = baris.map(rapikanBaris);
       const r = await Api.panggil('siswa_impor', { rows, dapodik, nonaktifkan: f.nonaktifkan.checked });
+      // Guru & wali kelas (bila file berisi data GTK dan rombel)
+      let g = null;
+      if (paket && (paket.gtk || paket.rombongan_belajar)) {
+        const baris_ = (x) => !x ? [] : Array.isArray(x) ? x : (x.rows || x.data || []);
+        const gtk = baris_(paket.gtk).map(x => ({ id: x.ptk_id || '', nama: x.nama || x.nama_ptk || '', jenis: x.jenis_ptk_id_str || x.jenis_ptk || '' })).filter(x => x.nama);
+        const namaPtk = {}; gtk.forEach(x => { if (x.id) namaPtk[x.id] = x.nama; });
+        const wali = baris_(paket.rombongan_belajar).filter(x => !x.jenis_rombel || String(x.jenis_rombel) === '1')
+          .map(x => ({ rombel: x.nama || x.nama_rombel || '', nama: namaPtk[x.ptk_id] || x.ptk_id_str || x.nama_wali_kelas || x.wali_kelas || '' }))
+          .filter(x => x.rombel && x.nama);
+        if (gtk.length || wali.length) g = await Api.panggil('gtk_impor', { gtk, wali });
+      }
       S = await Api.panggil('awal');
       $('#hasilImpor').innerHTML = `<div class="flash ok">Impor selesai. Di file terbaca <b>${r.baris}</b> data siswa: ${r.baru} baru, ${r.ubah} diperbarui${r.rombel ? `, ${r.rombel} rombel baru dibuat` : ''}${r.nonaktif ? `, ${r.nonaktif} dinonaktifkan` : ''}${r.lewat ? `, ${r.lewat} baris tanpa nama dilewati` : ''}.
 Sekarang ada ${r.aktif} siswa aktif.</div>
 ${r.dobel.length ? `<div class="flash info">${r.dobel.length} data muncul dua kali di file dan hanya dimasukkan sekali: ${esc(r.dobel.slice(0, 20).join(', '))}</div>` : ''}
 ${r.tanpa_rombel ? `<div class="flash err">${r.tanpa_rombel} siswa tidak punya nama rombel di file. Lihat di menu Siswa → pilihan "Tanpa rombel".</div>` : ''}
-<p><a class="btn" href="#/siswa">Lihat data siswa</a> ${r.rombel ? '<a class="btn" href="#/rombel">Atur wali kelas</a>' : ''}</p>`;
+${g ? `<div class="flash ok">Guru dari Dapodik: ${g.baru.length} akun baru dibuat${g.sudah ? `, ${g.sudah} sudah ada sebelumnya` : ''}. Wali kelas terisi otomatis untuk ${g.wali} rombel.</div>
+${g.wali_tidak.length ? `<div class="flash info">Wali kelas belum cocok dengan akun mana pun: ${esc(g.wali_tidak.join(', '))}. Atur manual di menu Rombel.</div>` : ''}
+${g.baru.length ? `<div class="kartu"><b>Akun guru baru</b> <span class="redup">— password awal hanya tampil sekali. Unduh dan bagikan ke masing-masing guru, lalu minta mereka mengganti password lewat menu nama di kanan atas.</span>
+<p><button class="btn utama" id="unduhAkun">Unduh daftar akun (Excel)</button></p>
+<div class="tabel-wrap"><table><thead><tr><th>Nama</th><th>Jenis</th><th>Username</th><th>Password awal</th></tr></thead><tbody>
+${g.baru.map(a => `<tr><td>${esc(a.nama)}</td><td>${esc(a.jenis)}</td><td><b>${esc(a.username)}</b></td><td><code>${esc(a.password)}</code></td></tr>`).join('')}</tbody></table></div></div>` : ''}` : ''}
+<p><a class="btn" href="#/siswa">Lihat data siswa</a> <a class="btn" href="#/rombel">Lihat rombel & wali kelas</a> <a class="btn" href="#/pengguna">Guru & Akun</a></p>`;
+      if (g && g.baru.length) $('#unduhAkun').onclick = () => unduhExcel(`akun-guru-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Jenis', 'Username', 'Password awal']].concat(g.baru.map(a => [a.nama, a.jenis, a.username, a.password])) },
+        { 'Akun Guru': ['Akun Aplikasi Absensi ' + S.sekolah, 'Alamat: ' + new URL('./', location.href).href, 'Segera ganti password setelah login pertama.'] });
       f.reset();
     }); };
   } };
