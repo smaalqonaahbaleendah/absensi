@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b2a21">
+<title>Kiosk Absensi</title>
+<style>
+:root{--bg:#0b2a21;--panel:#103a2e;--teks:#eaf6f1;--redup:#9cc3b4;--hijau:#3ddc97;--kuning:#ffb020;--merah:#ff6b5e;--oranye:#ff9548}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--teks);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+.app{display:grid;grid-template-rows:auto 1fr;height:100%}
+header{display:flex;justify-content:space-between;align-items:center;padding:.7rem 1.2rem;background:rgba(0,0,0,.2)}
+header .sek{font-weight:700;font-size:1.1rem}
+header .sek small{display:block;font-weight:400;color:var(--redup);font-size:.85rem}
+.jam{text-align:right}.jam b{font-size:2rem;font-variant-numeric:tabular-nums;line-height:1}.jam small{display:block;color:var(--redup)}
+main{display:grid;grid-template-columns:1.4fr 1fr;gap:1rem;padding:1rem;min-height:0}
+@media (orientation:portrait){main{grid-template-columns:1fr;grid-template-rows:auto 1fr}}
+.kamera{position:relative;background:#000;border-radius:18px;overflow:hidden;aspect-ratio:4/3;max-height:100%;align-self:start;width:100%;border:4px solid transparent;transition:border-color .2s}
+.kamera video,.kamera canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.kamera.ok{border-color:var(--hijau)}.kamera.warn{border-color:var(--kuning)}.kamera.gagal{border-color:var(--merah)}
+.panduan{position:absolute;left:0;right:0;bottom:0;padding:1rem;background:linear-gradient(transparent,rgba(0,0,0,.75));font-size:1.5rem;font-weight:700;text-align:center}
+.oval{position:absolute;left:50%;top:46%;width:42%;aspect-ratio:3/4;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.35);border-radius:50%;pointer-events:none}
+.kanan{display:flex;flex-direction:column;gap:1rem;min-height:0}
+.kartu{background:var(--panel);border-radius:18px;padding:1.2rem}
+.hasil{display:flex;gap:1rem;align-items:center;min-height:150px}
+.avatar{width:100px;height:100px;border-radius:50%;background:#1d5a47;display:grid;place-items:center;font-size:2.4rem;font-weight:800;flex:none}
+.hasil .nama{font-size:1.6rem;font-weight:800;line-height:1.15}
+.hasil .kls{color:var(--redup);font-size:1.1rem;margin:.2rem 0 .5rem}
+.lencana{display:inline-block;padding:.3rem .8rem;border-radius:999px;font-weight:700;font-size:1.05rem}
+.lencana.tepat{background:var(--hijau);color:#04291c}.lencana.telat{background:var(--oranye);color:#3a1500}.lencana.info{background:#ffffff22}.lencana.err{background:var(--merah);color:#2b0300}
+.hasil.kosong{color:var(--redup);font-size:1.2rem;justify-content:center;text-align:center}
+.riwayat{flex:1;overflow:auto;min-height:0}
+.riwayat h3{margin:0 0 .6rem;font-size:1rem;color:var(--redup);font-weight:600;display:flex;justify-content:space-between}
+.riwayat ul{list-style:none;margin:0;padding:0}
+.riwayat li{display:flex;gap:.7rem;align-items:center;padding:.45rem 0;border-bottom:1px solid #ffffff14}
+.riwayat li .w{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--redup)}
+.riwayat li .w.t{color:var(--oranye)}
+.layar{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:10;text-align:center;padding:2rem}
+.layar button{font:inherit;font-size:1.4rem;font-weight:700;padding:1rem 2.4rem;border-radius:999px;border:0;background:var(--hijau);color:#04291c;margin-top:1.2rem}
+.layar button:disabled{opacity:.4}
+.layar p{color:var(--redup);max-width:520px;margin:.6rem auto}
+.bawah{position:fixed;right:.6rem;bottom:.4rem;font-size:.75rem;color:#ffffff66}
+.bawah a{color:inherit}
+.proses{height:6px;border-radius:3px;background:#ffffff22;overflow:hidden;margin-top:.6rem}
+.proses i{display:block;height:100%;width:0;background:var(--hijau);transition:width .2s linear}
+</style>
+</head><body>
+<div class="app">
+  <header>
+    <div class="sek">Absensi Kehadiran<small id="namaSekolah"></small></div>
+    <div class="jam"><b id="jam">--:--</b><small id="tanggal"></small></div>
+  </header>
+  <main>
+    <div class="kamera" id="bingkai">
+      <video id="video" playsinline muted></video><canvas id="lapis"></canvas>
+      <div class="oval"></div>
+      <div class="panduan" id="panduan">Menyiapkan…</div>
+    </div>
+    <div class="kanan">
+      <div class="kartu hasil kosong" id="hasil">Hadapkan wajah ke kamera untuk absen</div>
+      <div class="kartu riwayat"><h3><span>Baru saja absen</span><span id="jumlah">0</span></h3><ul id="riwayat"></ul></div>
+    </div>
+  </main>
+</div>
+<div class="layar" id="layarMulai">
+  <div>
+    <h1 style="margin:0">Kiosk Absensi Wajah</h1>
+    <p id="infoMuat">Memuat model pengenal wajah dan data siswa…</p>
+    <div class="proses"><i id="bilahMuat"></i></div>
+    <button id="mulai" disabled>Mulai</button>
+    <p style="font-size:.85rem">Tablet akan masuk layar penuh. Biarkan tablet tersambung ke charger.</p>
+  </div>
+</div>
+<div class="bawah"><span id="infoKirim"></span> · <span id="infoData"></span> · <a href="#" id="muatUlang">muat ulang data</a></div>
+
+<script src="config.js"></script>
+<script src="assets/api.js"></script>
+<script src="assets/face-api.js"></script>
+<script src="assets/wajah.js"></script>
+<script>
+const TOKEN = new URLSearchParams(location.search).get('t') || '';
+const $ = (id) => document.getElementById(id);
+const video = $('video'), lapis = $('lapis');
+let cfg = { ambang: 0.5, kedip: true, versi: '', jam_masuk: '07:00', toleransi: 0, buka: '05:30', tutup: '12:00', tanggal: '', libur: null };
+let daftar = [];
+let state = 'muat', calon = null, cocokBeruntun = 0, tidakDikenal = 0;
+let audio = null, jumlah = 0;
+const hariIni = () => new Date().toLocaleDateString('sv-SE');
+const jamKini = () => new Date().toTimeString().slice(0, 8);
+
+// ---------- Penyimpanan di tablet (aman bila gagal) ----------
+const simpanLokal = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const ambilLokal = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+// siswa yang sudah absen hari ini (dari server + dari tablet ini)
+let sudah = new Set(ambilLokal('sudah_' + hariIni(), []));
+let antrean = ambilLokal('antreanAbsen', []);
+
+// ---------- Tampilan ----------
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function jamTick() {
+  const d = new Date();
+  $('jam').textContent = d.toTimeString().slice(0, 8);
+  $('tanggal').textContent = `${HARI[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`;
+}
+setInterval(jamTick, 1000); jamTick();
+function panduan(t, kelas = '') { $('panduan').textContent = t; $('bingkai').className = 'kamera ' + kelas; }
+function bunyi(ok) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.connect(g); g.connect(audio.destination);
+  o.frequency.value = ok ? 880 : 220; g.gain.value = 0.15;
+  o.start(); o.stop(audio.currentTime + (ok ? 0.15 : 0.35));
+  if (ok) { const o2 = audio.createOscillator(); o2.connect(g); o2.frequency.value = 1320; o2.start(audio.currentTime + 0.16); o2.stop(audio.currentTime + 0.3); }
+}
+const inisial = (n) => String(n).split(' ').filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+function tampilHasil(j) {
+  const h = $('hasil');
+  h.className = 'kartu hasil';
+  let lencana;
+  if (!j.ok) lencana = `<span class="lencana err">${esc(j.pesan)}</span>`;
+  else if (j.sudah) lencana = `<span class="lencana info">Sudah absen hari ini</span>`;
+  else if (j.telat > 0) lencana = `<span class="lencana telat">Terlambat ${j.telat} menit · ${esc(j.jam)}</span>`;
+  else lencana = `<span class="lencana tepat">Tepat waktu · ${esc(j.jam)}</span>`;
+  h.innerHTML = j.nama ? `<div class="avatar">${esc(inisial(j.nama))}</div><div><div class="nama">${esc(j.nama)}</div><div class="kls">${esc(j.kelas || '')}</div>${lencana}</div>` : `<div>${lencana}</div>`;
+  if (j.ok && !j.sudah) {
+    jumlah++; $('jumlah').textContent = jumlah;
+    const li = document.createElement('li');
+    li.innerHTML = `<div><b>${esc(j.nama)}</b><br><small>${esc(j.kelas || '')}</small></div><span class="w${j.telat > 0 ? ' t' : ''}">${esc(j.jam)}</span>`;
+    $('riwayat').prepend(li);
+    while ($('riwayat').children.length > 30) $('riwayat').lastChild.remove();
+  }
+}
+function kosongkanHasil() { const h = $('hasil'); h.className = 'kartu hasil kosong'; h.textContent = 'Hadapkan wajah ke kamera untuk absen'; }
+
+// ---------- Data wajah dari server ----------
+async function muatData(paksa = false) {
+  const j = await Api.panggil('kiosk_data', { t: TOKEN, v: paksa ? '' : cfg.versi }, { diam: true });
+  cfg = Object.assign(cfg, j);
+  $('namaSekolah').textContent = cfg.sekolah || '';
+  if (!j.sama) {
+    daftar = j.siswa.map(s => ({ id: s.id, nama: s.nama, kelas: s.kelas, d: s.d.map(x => Float32Array.from(x)) }));
+    simpanLokal('dataKiosk', { cfg, siswa: j.siswa });
+  }
+  if (cfg.tanggal === hariIni()) (j.sudah || []).forEach(id => sudah.add(String(id)));
+  $('infoData').textContent = `${daftar.length} wajah siswa`;
+}
+function muatDariTablet() {
+  const x = ambilLokal('dataKiosk', null);
+  if (!x) return false;
+  cfg = Object.assign(cfg, x.cfg, { versi: '' });
+  daftar = x.siswa.map(s => ({ id: s.id, nama: s.nama, kelas: s.kelas, d: s.d.map(v => Float32Array.from(v)) }));
+  $('namaSekolah').textContent = cfg.sekolah || '';
+  $('infoData').textContent = `${daftar.length} wajah siswa (data tersimpan di tablet)`;
+  return true;
+}
+
+function cocokkan(desk) {
+  let terbaik = { j: 9, s: null }, kedua = 9;
+  for (const s of daftar) {
+    let m = 9;
+    for (const d of s.d) { const j = Wajah.jarak(desk, d); if (j < m) m = j; }
+    if (m < terbaik.j) { kedua = terbaik.j; terbaik = { j: m, s }; } else if (m < kedua) kedua = m;
+  }
+  if (!terbaik.s || terbaik.j > cfg.ambang) return null;
+  if (kedua < cfg.ambang + 0.05 && kedua - terbaik.j < 0.04) return null; // terlalu mirip dua orang
+  return Object.assign({}, terbaik.s, { jarak: terbaik.j });
+}
+
+// ---------- Kirim absen berkelompok ----------
+// Absen langsung tampil di layar, lalu dikirim ke server bersama-sama setiap beberapa detik
+// supaya Google Sheet tidak kewalahan saat jam ramai. Bila internet putus, antrean disimpan di tablet.
+let mengirim = false;
+function infoKirim() { $('infoKirim').textContent = antrean.length ? `${antrean.length} absen menunggu dikirim` : 'semua absen terkirim'; }
+async function kirimAntrean() {
+  if (mengirim || !antrean.length) return infoKirim();
+  mengirim = true;
+  const kirim = antrean.slice(0, 100);
+  try {
+    const r = await Api.panggil('kiosk_absen', { t: TOKEN, items: kirim }, { diam: true });
+    antrean = antrean.slice(kirim.length);
+    simpanLokal('antreanAbsen', antrean);
+    (r.hasil || []).filter(h => !h.ok).forEach(h => console.warn('Absen ditolak server:', h));
+  } catch (e) { /* coba lagi nanti */ }
+  mengirim = false; infoKirim();
+}
+setInterval(kirimAntrean, 10000);
+
+function menit(j) { const p = j.split(':').map(Number); return p[0] * 60 + p[1]; }
+function absen(siswa) {
+  const tgl = hariIni(), jam = jamKini(), id = String(siswa.id);
+  let j;
+  if (cfg.tanggal && cfg.tanggal === tgl && cfg.libur) j = { ok: false, pesan: cfg.libur + '. Absen tidak dicatat.' };
+  else if (jam.slice(0, 5) < cfg.buka || jam.slice(0, 5) > cfg.tutup) j = { ok: false, nama: siswa.nama, kelas: siswa.kelas, pesan: `Absen hanya dibuka pukul ${cfg.buka}–${cfg.tutup}` };
+  else if (sudah.has(id)) j = { ok: true, sudah: true, nama: siswa.nama, kelas: siswa.kelas };
+  else {
+    const masuk = menit(cfg.jam_masuk), datang = menit(jam);
+    const telat = datang <= masuk + Number(cfg.toleransi || 0) ? 0 : datang - masuk;
+    j = { ok: true, sudah: false, nama: siswa.nama, kelas: siswa.kelas, jam: jam.slice(0, 5), telat };
+    sudah.add(id); simpanLokal('sudah_' + tgl, [...sudah]);
+    antrean.push({ siswa_id: id, tanggal: tgl, jam }); simpanLokal('antreanAbsen', antrean); infoKirim();
+    if (antrean.length >= 15) kirimAntrean();
+  }
+  tampilHasil(j);
+  bunyi(j.ok && !j.sudah);
+  if (j.ok && !j.sudah) panduan(`Terima kasih, ${siswa.nama.split(' ')[0]}!`, 'ok');
+  else if (j.sudah) panduan(`${siswa.nama.split(' ')[0]}, Anda sudah absen hari ini`, 'warn');
+  else panduan(j.pesan, 'gagal');
+  state = 'jeda';
+  setTimeout(() => { state = 'cari'; calon = null; cocokBeruntun = 0; }, 2500);
+  setTimeout(() => { if (state === 'cari') kosongkanHasil(); }, 8000);
+}
+
+// ---------- Deteksi ----------
+const opsi = () => new Wajah.fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+let kedip = null;
+async function langkah() {
+  if (state === 'cari') {
+    const f = await Wajah.fa.detectSingleFace(video, opsi()).withFaceLandmarks().withFaceDescriptor();
+    if (state !== 'cari') return;
+    if (!f) { calon = null; cocokBeruntun = 0; tidakDikenal = 0; Wajah.gambarKotak(lapis, video, null); panduan('Hadapkan wajah ke kamera'); return; }
+    const box = f.detection.box;
+    if (box.width < video.videoWidth * 0.18) { Wajah.gambarKotak(lapis, video, box, '#ffb020'); panduan('Mendekat ke kamera', 'warn'); return; }
+    const m = cocokkan(f.descriptor);
+    if (!m) {
+      calon = null; cocokBeruntun = 0;
+      Wajah.gambarKotak(lapis, video, box, '#ff6b5e');
+      if (++tidakDikenal > 4) panduan('Wajah belum dikenali — hubungi wali kelas', 'gagal'); else panduan('Mengenali…');
+      return;
+    }
+    tidakDikenal = 0;
+    Wajah.gambarKotak(lapis, video, box, '#3ddc97', m.nama);
+    if (calon && calon.id === m.id) cocokBeruntun++; else { calon = m; cocokBeruntun = 1; }
+    if (cocokBeruntun < 2) { panduan('Mengenali…'); return; }
+    if (sudah.has(String(m.id))) { panduan(`${m.nama.split(' ')[0]}, Anda sudah absen hari ini`, 'warn'); return; }
+    if (cfg.kedip) {
+      state = 'kedip';
+      kedip = { siswa: m, mulai: Date.now(), dasar: Wajah.ear(f.landmarks), tutup: false, hilang: 0, cx: box.x + box.width / 2, lebar: box.width };
+      panduan(`${m.nama.split(' ')[0]}, silakan kedipkan mata`, 'ok');
+    } else absen(m);
+  } else if (state === 'kedip') {
+    const f = await Wajah.fa.detectSingleFace(video, opsi()).withFaceLandmarks();
+    const k = kedip;
+    if (Date.now() - k.mulai > 6000) { state = 'cari'; calon = null; cocokBeruntun = 0; panduan('Kedipan tidak terdeteksi, ulangi lagi', 'warn'); return; }
+    if (!f) { if (++k.hilang > 6) { state = 'cari'; calon = null; } return; }
+    const box = f.detection.box;
+    if (Math.abs(box.x + box.width / 2 - k.cx) > k.lebar * 0.5) { state = 'cari'; calon = null; cocokBeruntun = 0; return; }
+    Wajah.gambarKotak(lapis, video, box, '#3ddc97', 'Kedipkan mata');
+    const e = Wajah.ear(f.landmarks);
+    k.dasar = Math.max(k.dasar * 0.97, e);
+    if (!k.tutup && e < k.dasar * 0.72) k.tutup = true;
+    else if (k.tutup && e > k.dasar * 0.85) {
+      const ulang = await Wajah.fa.detectSingleFace(video, opsi()).withFaceLandmarks().withFaceDescriptor();
+      const m = ulang && cocokkan(ulang.descriptor);
+      if (m && m.id === k.siswa.id) absen(m); else { state = 'cari'; calon = null; cocokBeruntun = 0; }
+    }
+  }
+}
+async function loop() {
+  try { await langkah(); } catch (e) { console.error(e); }
+  setTimeout(loop, state === 'kedip' ? 0 : 120);
+}
+
+// ---------- Mulai ----------
+async function kunciLayar() { try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { kunciLayar(); muatData().catch(() => {}); } });
+// ganti hari (tablet menyala semalaman): bersihkan daftar "sudah absen"
+setInterval(() => { const t = hariIni(); if (cfg.tanggal && cfg.tanggal !== t) { sudah = new Set(ambilLokal('sudah_' + t, [])); muatData().catch(() => {}); } }, 60000);
+
+(async () => {
+  if (!TOKEN) { $('infoMuat').textContent = 'Alamat kiosk tidak lengkap. Buka alamat kiosk dari menu Pengaturan (berakhiran ?t=...).'; return; }
+  try {
+    $('bilahMuat').style.width = '5%';
+    await Wajah.muatModel(['tiny'], t => { $('infoMuat').textContent = t; $('bilahMuat').style.width = (parseFloat($('bilahMuat').style.width) + 20) + '%'; });
+    $('infoMuat').textContent = 'Mengambil data wajah siswa dari server…';
+    try { await muatData(true); }
+    catch (e) {
+      if (/kiosk tidak valid/i.test(e.message) || !muatDariTablet()) throw e;
+      $('infoMuat').textContent = 'Server tidak terjangkau, memakai data yang tersimpan di tablet.';
+    }
+    $('bilahMuat').style.width = '100%';
+    if (!/tersimpan/.test($('infoMuat').textContent)) $('infoMuat').textContent = daftar.length ? `${daftar.length} siswa dengan data wajah siap.` : 'Belum ada wajah siswa yang terdaftar. Daftarkan dulu di menu Data Wajah.';
+    $('mulai').disabled = false;
+  } catch (e) { $('infoMuat').textContent = 'Gagal memuat: ' + e.message; }
+})();
+
+$('mulai').onclick = async () => {
+  try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  try { await document.documentElement.requestFullscreen?.(); } catch (e) {}
+  kunciLayar();
+  try { await Wajah.nyalakanKamera(video, 'user'); }
+  catch (e) { $('infoMuat').textContent = 'Kamera tidak bisa dibuka: ' + e.message; return; }
+  $('layarMulai').style.display = 'none';
+  state = 'cari';
+  panduan('Hadapkan wajah ke kamera');
+  loop(); kirimAntrean();
+  setInterval(() => muatData().catch(() => {}), 5 * 60 * 1000);
+};
+$('muatUlang').onclick = (ev) => { ev.preventDefault(); muatData(true).then(() => panduan('Data siswa dimuat ulang')).catch(e => panduan(e.message, 'gagal')); };
+</script>
+</body></html>
