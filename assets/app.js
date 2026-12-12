@@ -61,7 +61,7 @@ const App = (() => {
   function menuItems() {
     const wali = isAdmin() || S.user.wali.length > 0;
     const m = [['dasbor', 'Dasbor'], ['absen-mapel', 'Absen Mapel']];
-    if (wali) m.push(['@wali.html', 'Absen Pagi'], ['harian', 'Absensi Harian'], ['rekap', 'Rekap Harian']);
+    if (wali) m.push(['harian', 'Absensi Harian'], ['rekap', 'Rekap Harian']);
     m.push(['rekap-mapel', 'Rekap Mapel']);
     if (wali) m.push(['bolos', 'Laporan Bolos'], ['siswa', 'Siswa'], ['wajah', 'Data Wajah']);
     if (isAdmin()) m.push(['jadwal', 'Jadwal'], ['rombel', 'Rombel'], ['mapel', 'Mapel'], ['pengguna', 'Guru & Akun'], ['libur', 'Hari Libur'], ['wa', 'Pesan WA'], ['pengaturan', 'Pengaturan']);
@@ -153,10 +153,7 @@ ${d.jadwal.map(j => {
     const d = await Api.panggil('dasbor', { tanggal: tgl });
     const j = { total: 0, H: 0, T: 0, S: 0, I: 0, A: 0, belum: 0 };
     d.rombel.forEach(r => Object.keys(j).forEach(k => j[k] += r[k] || 0));
-    const tombolPagi = S.user.wali.length || isAdmin() ? `<div class="kartu" style="display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;justify-content:space-between">
-  <div><b>Absen pagi wali kelas</b><br><span class="redup">Arahkan kamera HP ke siswa, yang dikenali otomatis tercatat hadir.</span></div>
-  <a class="btn utama" href="wali.html" style="padding:.7rem 1.2rem">📷 Mulai Absen Pagi</a></div>` : '';
-    el.innerHTML = tombolPagi + `
+    el.innerHTML = `
 <form class="baris" id="fTgl"><label>Tanggal <input type="date" name="tanggal" value="${tgl}"></label>
   <span class="redup">${tglIndo(tgl, true)}${d.libur ? ' · ' + esc(d.libur) : ''}</span></form>
 ${d.rombel.length ? `<div class="grid">
@@ -185,7 +182,8 @@ ${d.kiosk_token ? `<h2>Kiosk tablet</h2><div class="kartu"><p>Buka alamat ini di
     const belum = d.siswa.filter(s => !s.st).length;
     el.innerHTML = `
 <form class="baris" id="fPilih"><label>Rombel <select name="rombel">${opsiRombel(kelola, rid)}</select></label>
-  <label>Tanggal <input type="date" name="tanggal" value="${tgl}" max="${hariIni()}"></label><span class="redup">${tglIndo(tgl, true)}</span></form>
+  <label>Tanggal <input type="date" name="tanggal" value="${tgl}" max="${hariIni()}"></label><span class="redup">${tglIndo(tgl, true)}</span>
+  ${tgl === hariIni() && !d.libur ? `<a class="btn utama" href="wali.html?rombel=${rid}" style="margin-left:auto">📷 Absen dengan kamera</a>` : ''}</form>
 ${d.libur ? `<div class="flash info">${esc(d.libur)}. Absensi pada hari ini tidak dihitung di rekap.</div>` : ''}
 <p class="redup">Siswa yang absen lewat wajah otomatis tercatat <b>H</b> beserta jam datangnya. Di sini wali kelas mengisi Sakit/Izin/Alpa atau mengoreksi. Pilih <b>—</b> untuk menghapus catatan.</p>
 ${belum && tgl <= hariIni() ? `<div class="kartu" style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center"><span><b>${belum}</b> siswa belum tercatat.</span>
