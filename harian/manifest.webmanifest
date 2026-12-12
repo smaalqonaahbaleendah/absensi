@@ -1,0 +1,27 @@
+{
+  "id": "./",
+  "name": "Absen Harian - Absensi Siswa",
+  "short_name": "Absen Harian",
+  "description": "Wali kelas mengabsen kedatangan siswa dengan kamera.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f5",
+  "theme_color": "#0b5e47",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "../assets/ikon-harian-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "../assets/ikon-harian-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

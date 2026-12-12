@@ -1,7 +1,7 @@
 {
   "name": "Absensi Siswa",
   "short_name": "Absensi",
-  "description": "Absensi siswa: absen pagi wali kelas, absen mapel, rekap.",
+  "description": "Absensi siswa: absen harian wali kelas, absen mapel, rekap.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -13,7 +13,7 @@
     { "src": "assets/ikon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ],
   "shortcuts": [
-    { "name": "Absensi Harian (kamera)", "short_name": "Absen Kamera", "url": "./wali.html", "icons": [{ "src": "assets/ikon-192.png", "sizes": "192x192" }] },
-    { "name": "Absen Mapel", "url": "./index.html#/absen-mapel" }
+    { "name": "Absen Harian (kamera)", "short_name": "Absen Harian", "url": "./harian/", "icons": [{ "src": "assets/ikon-harian-192.png", "sizes": "192x192" }] },
+    { "name": "Absen Mapel (kamera)", "short_name": "Absen Mapel", "url": "./mapel/", "icons": [{ "src": "assets/ikon-mapel-192.png", "sizes": "192x192" }] }
   ]
 }

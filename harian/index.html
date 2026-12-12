@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0b5e47">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../assets/ikon-harian-192.png">
+<link rel="apple-touch-icon" href="../assets/ikon-harian-192.png">
+<title>Absen Harian · Absensi</title>
+<link rel="stylesheet" href="../assets/app.css">
+<style>
+body{padding-bottom:5.5rem}
+.atas-isi{max-width:760px}
+.isi{max-width:760px;padding:.8rem}
+.kamera{max-width:none;aspect-ratio:1/1}
+@media(min-width:700px){.kamera{aspect-ratio:4/3}}
+.alat{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.6rem 0}
+.hitung{font-weight:700}
+.hitung b{color:var(--H)}
+.daftar{list-style:none;margin:0;padding:0;background:var(--kartu);border:1px solid var(--garis);border-radius:var(--radius)}
+.daftar li{display:flex;align-items:center;gap:.6rem;padding:.55rem .7rem;border-bottom:1px solid var(--garis)}
+.daftar li:last-child{border-bottom:0}
+.daftar .nm{flex:1;min-width:0}
+.daftar .nm b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.daftar .nm small{display:block}
+.daftar li.baru{animation:kilat 1.2s}
+@keyframes kilat{0%{background:#c9f2df}100%{background:transparent}}
+.pilih-st label{padding:.4rem .55rem}
+.bawah{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--garis);padding:.6rem .8rem;display:flex;gap:.5rem;justify-content:center;z-index:6;box-shadow:0 -4px 16px rgba(0,0,0,.06)}
+.bawah .btn{flex:1;max-width:300px;padding:.7rem}
+.label-wajah{font-size:.7rem}
+#kenal{position:absolute;left:.6rem;right:.6rem;top:.6rem;display:flex;flex-wrap:wrap;gap:.3rem;pointer-events:none}
+#kenal span{background:rgba(31,138,91,.92);color:#fff;font-weight:700;padding:.25rem .6rem;border-radius:999px;font-size:.9rem}
+.atas{background:#0b5e47}.pilih-jadwal li .nm b{white-space:normal}
+</style>
+</head>
+<body>
+<header class="atas"><div class="atas-isi">
+  <a class="merek" href="./">Absen Harian <span id="sekolah"></span></a>
+  <div class="akun"><a href="../index.html" id="kembali">‹ Aplikasi lengkap</a></div>
+</div></header>
+<main class="isi" id="isi"><div class="memuat">Memuat…</div></main>
+<div class="bawah" id="bawah" hidden></div>
+<script>window.MODE = 'harian'; window.DASAR = '../';</script>
+<script src="../config.js"></script>
+<script src="../assets/api.js"></script>
+<script src="../assets/face-api.js"></script>
+<script src="../assets/wajah.js"></script>
+<script src="../assets/kamera.js"></script>
+</body>
+</html>
