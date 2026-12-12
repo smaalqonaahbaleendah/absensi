@@ -27,8 +27,22 @@ function bunyi() {
     o.frequency.value = 1046; g.gain.value = 0.12; o.start(); o.stop(audio.currentTime + 0.12); } catch (e) {}
   try { navigator.vibrate && navigator.vibrate(80); } catch (e) {}
 }
+const isAdmin = () => S && S.user.peran === 'admin';
+const isWali = () => S && (isAdmin() || S.user.wali.length > 0);
 const kembaliUrl = () => MODE === 'harian' ? D + 'index.html#/harian?rombel=' + rid
   : (sesiId ? D + 'index.html#/absen-mapel?sesi=' + sesiId + '&tanggal=' + tgl : D + 'index.html#/absen-mapel');
+function pasangKepala() {
+  const el = $('#akun'); if (!el) return;
+  const pindah = MODE === 'harian' ? `<a href="${D}mapel/">Absen Mapel</a>` : (isWali() ? `<a href="${D}harian/">Absen Harian</a>` : '');
+  el.innerHTML = (isAdmin() ? `<a href="${D}index.html" id="kembali">Aplikasi lengkap</a> · ` : '') + (pindah ? pindah + ' · ' : '') +
+    `<span>${esc(S.user.nama.split(' ')[0])}</span> · <a href="#" id="keluar">Keluar</a>`;
+  $('#keluar').onclick = async (e) => {
+    e.preventDefault(); await simpanSekarang(true);
+    if (!confirm('Keluar dari akun ' + S.user.nama + '?')) return;
+    Api.panggil('logout', {}, { diam: true }).catch(() => {}); Api.simpanToken(''); matikanKamera(); siswa = []; S = null; el.innerHTML = ''; tampilLogin();
+  };
+}
+const aturKembali = () => { const k = $('#kembali'); if (k) k.href = kembaliUrl(); };
 
 // ---------- Login di dalam aplikasi ----------
 function tampilLogin(err) {
@@ -50,6 +64,7 @@ function tampilLogin(err) {
 function gambarDaftar(sorot) {
   const n = siswa.length, h = siswa.filter(s => (status[s.id] || {}).st === 'H').length;
   const belum = belumTercatat().length;
+  if (!$('#ringkas')) return;
   $('#ringkas').innerHTML = `<span class="hitung">Hadir <b>${h}</b> / ${n}</span> <span class="redup">· belum tercatat ${belum}</span>`;
   const ubah = perubahan().length;
   const baruMapel = MODE === 'mapel' && !sesiId;
@@ -76,7 +91,7 @@ function kerangkaKamera(alatAtas) {
 <p class="redup" style="font-size:.85rem">Arahkan kamera ke wajah siswa. Siswa yang dikenali otomatis menjadi <b>H</b>. Siswa yang tidak ${MODE === 'harian' ? 'masuk' : 'ikut pelajaran'} ketuk <b>S</b>/<b>I</b>/<b>A</b>, atau gunakan tombol <b>Sisanya…</b> setelah semua yang hadir terscan.
 ${MODE === 'harian' ? 'Data tersimpan otomatis.' : 'Setelah disimpan pertama kali, perubahan berikutnya tersimpan otomatis.'}</p>`;
   $('#bawah').hidden = false;
-  $('#kembali').href = kembaliUrl();
+  aturKembali();
   $('#daftar').onchange = (e) => {
     const li = e.target.closest('li'); if (!li) return; const id = li.dataset.id;
     status[id] = { st: e.target.value, jam: e.target.value === 'H' ? ((status[id] || {}).jam || jamKini()) : '', ket: (status[id] || {}).ket || '' };
@@ -91,11 +106,11 @@ ${MODE === 'harian' ? 'Data tersimpan otomatis.' : 'Setelah disimpan pertama kal
 // ---------- Mode HARIAN ----------
 async function mulaiHarian() {
   const kelola = S.user.peran === 'admin' ? S.rombel : S.rombel.filter(r => S.user.wali.includes(r.id));
-  if (!kelola.length) { $('#isi').innerHTML = `<div class="flash err">Absen Harian untuk wali kelas. Akun Anda belum ditetapkan sebagai wali kelas rombel mana pun.</div><p><a class="btn" href="${D}index.html">Buka aplikasi lengkap</a></p>`; return; }
+  if (!kelola.length) { $('#isi').innerHTML = `<div class="flash err">Absen Harian untuk wali kelas. Akun Anda belum ditetapkan sebagai wali kelas rombel mana pun.</div><p><a class="btn utama" href="${D}mapel/">Buka Absen Mapel</a></p>`; return; }
   const simpanRid = new URLSearchParams(location.search).get('rombel') || (() => { try { return localStorage.getItem('absenPagi_rombel'); } catch (e) { return ''; } })();
   rid = kelola.some(r => r.id === simpanRid) ? simpanRid : kelola[0].id;
   kerangkaKamera(`<select id="pilihRombel">${kelola.map(r => `<option value="${r.id}"${r.id === rid ? ' selected' : ''}>${esc(r.nama)}</option>`).join('')}</select>`);
-  $('#pilihRombel').onchange = async (e) => { await simpanSekarang(true); rid = e.target.value; $('#kembali').href = kembaliUrl(); try { localStorage.setItem('absenPagi_rombel', rid); } catch (er) {} await muatHarian(); };
+  $('#pilihRombel').onchange = async (e) => { await simpanSekarang(true); rid = e.target.value; aturKembali(); try { localStorage.setItem('absenPagi_rombel', rid); } catch (er) {} await muatHarian(); };
   await muatHarian();
 }
 async function muatHarian() {
@@ -117,7 +132,7 @@ async function mulaiMapel(daftarSaja) {
   let pilih = daftarSaja ? null : pilihId ? d.jadwal.find(j => j.id === pilihId) : (berlangsung.length === 1 ? berlangsung[0] : null);
   if (pilihId) history.replaceState(null, '', location.pathname);
   if (pilih) return bukaJadwal(pilih).catch(galat);
-  $('#kembali').href = kembaliUrl();
+  aturKembali();
   $('#isi').innerHTML = `<h2 style="margin:.4rem 0">Jadwal mengajar hari ini</h2><p class="redup">${tglIndo(tgl, true)}</p>
 ${d.libur ? `<div class="flash info">${esc(d.libur)}</div>` : ''}
 ${d.jadwal.length ? `<ul class="daftar pilih-jadwal">${d.jadwal.map(j => {
@@ -126,8 +141,19 @@ ${d.jadwal.length ? `<ul class="daftar pilih-jadwal">${d.jadwal.map(j => {
   <small class="redup">Jam ke ${esc(j.jam_ke)}${j.mulai ? ` (${esc(j.mulai)}–${esc(j.selesai)})` : ''}${skrg ? ' · <b>sedang berlangsung</b>' : ''}</small></div>
   ${j.sesi_id ? '<span class="label ok">✓ sudah</span>' : '<span class="btn kecil utama">📷 Absen</span>'}</li>`; }).join('')}</ul>`
     : '<div class="flash info">Tidak ada jadwal mengajar Anda hari ini.</div>'}
-<p style="margin-top:1rem"><a class="btn" href="${D}index.html#/absen-mapel?manual=1">Absen di luar jadwal (menggantikan guru lain)</a></p>`;
+<details class="kartu" style="margin-top:1rem"><summary><b>Absen di luar jadwal</b> <span class="redup">(mis. menggantikan guru lain)</span></summary>
+<form class="form" id="fLuar" style="margin-top:.6rem"><label>Kelas <select name="rombel" required><option value="">— pilih —</option>${S.rombel.map(r => `<option value="${r.id}">${esc(r.nama)}</option>`).join('')}</select></label>
+<label>Mapel <select name="mapel" required><option value="">— pilih —</option>${S.mapel.map(m => `<option value="${m.id}">${esc(m.nama)}</option>`).join('')}</select></label>
+<label>Jam ke <input name="jam_ke" placeholder="mis. 3-4" required></label><button class="btn utama">📷 Mulai absen</button></form></details>
+<h2 style="margin:1.2rem 0 .4rem">Absen yang sudah masuk</h2><div id="riwayat"><div class="memuat">Memuat…</div></div>`;
   $$('[data-j]').forEach(li => li.onclick = () => bukaJadwal(d.jadwal.find(j => j.id === li.dataset.j)).catch(galat));
+  $('#fLuar').onsubmit = (e) => { e.preventDefault(); const f = e.target;
+    bukaJadwal({ rombel_id: f.rombel.value, mapel_id: f.mapel.value, jam_ke: f.jam_ke.value.trim(), rombel: f.rombel.selectedOptions[0].text, mapel: f.mapel.selectedOptions[0].text }).catch(galat); };
+  Api.panggil('sesi_riwayat', {}, { diam: true }).then(rw => {
+    if (!$('#riwayat')) return;
+    $('#riwayat').innerHTML = rw.length ? `<ul class="daftar">${rw.slice(0, 20).map(x => `<li><div class="nm"><b>${esc(x.rombel)} · ${esc(x.mapel)}</b><small class="redup">${tglIndo(x.tanggal, true)} · jam ke ${esc(x.jam_ke)}</small></div>
+      <span class="label ${x.tidak ? 'gagal' : 'ok'}">${x.tidak ? x.tidak + ' tidak hadir' : 'semua hadir'}</span></li>`).join('')}</ul>` : '<p class="redup">Belum ada absen mapel yang tersimpan.</p>';
+  }).catch(() => { if ($('#riwayat')) $('#riwayat').innerHTML = ''; });
 }
 async function bukaJadwal(j) {
   jadwal = j; rid = j.rombel_id; sesiId = '';
@@ -136,10 +162,10 @@ async function bukaJadwal(j) {
   pesan('Memuat data kelas…');
   const [b, w] = await Promise.all([
     Api.panggil('sesi_buka', { tanggal: tgl, rombel_id: j.rombel_id, mapel_id: j.mapel_id, jam_ke: j.jam_ke }),
-    Api.panggil('wajah_rombel', { rombel_id: j.rombel_id }, { diam: true }),
+    Api.panggil('wajah_rombel', { rombel_id: j.rombel_id }, { diam: true }).catch(() => ({ siswa: [], ambang: 0.5 })),
   ]);
   sesiId = b.sesi ? b.sesi.id : '';
-  $('#kembali').href = kembaliUrl();
+  aturKembali();
   // Pertemuan baru: siswa yang hadir di sekolah dibiarkan kosong (menunggu dipindai), yang S/I/A di absen harian ikut statusnya
   pasangData(b.siswa.map(s => sesiId ? { id: s.id, nama: s.nama, st: s.st, jam: '', ket: s.ket }
     : { id: s.id, nama: s.nama, st: s.st_harian && s.st_harian !== 'H' ? s.st_harian : '', jam: '', ket: '', catatan: s.st_harian ? (s.st_harian === 'H' ? '' : 'absen harian: ' + s.st_harian) : 'belum absen datang' }), w,
@@ -240,7 +266,7 @@ async function simpanSekarang(diam) {
       const semua = siswa.map(s => ({ id: s.id, st: status[s.id].st, ket: status[s.id].ket || '' }));
       const r = await Api.panggil('sesi_simpan', sesiId ? { sesi_id: sesiId, tanggal: tgl, data: semua }
         : { tanggal: tgl, rombel_id: jadwal.rombel_id, mapel_id: jadwal.mapel_id, jam_ke: jadwal.jam_ke, data: semua }, { diam: true });
-      sesiId = r.sesi_id; $('#kembali').href = kembaliUrl();
+      sesiId = r.sesi_id; aturKembali();
     }
     siswa.forEach(s => asal[s.id] = Object.assign({}, status[s.id]));
     try { localStorage.removeItem(kunciSimpan()); } catch (e) {}
@@ -261,6 +287,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------- Mulai ----------
 async function mulaiHalaman() {
   $('#sekolah').textContent = S.sekolah || '';
+  pasangKepala();
   tgl = hariIniLokal();
   if (MODE === 'harian') await mulaiHarian(); else await mulaiMapel();
 }

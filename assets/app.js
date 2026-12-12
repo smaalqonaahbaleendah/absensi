@@ -103,6 +103,7 @@ const App = (() => {
         const r = await Api.panggil('login', { username: f.username.value, password: f.password.value });
         Api.simpanToken(r.token);
         S = r;
+        if (arahkanGuru()) return;
         if (new URLSearchParams(location.search).get('lanjut') === 'wali') { location.href = 'harian/'; return; }
         if (!location.hash || location.hash === '#/') location.hash = '#/dasbor'; else route();
       } catch (er) { keLogin(er.message); }
@@ -769,14 +770,34 @@ ${daftarKelas.map(k => { const v = tebakKelas(k); return `<tr${v ? '' : ' style=
   HAL.pengguna = { judul: 'Guru & Akun', f: async (el) => {
     const d = await Api.panggil('pengguna_list');
     el.innerHTML = `<p class="redup">Setiap guru punya akun untuk mengisi absensi mapel. Wali kelas diatur di menu <a href="#/rombel">Rombel</a>.</p>
-<div class="tabel-wrap"><table><thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Wali kelas</th><th>Aktif</th><th>Password baru</th><th></th></tr></thead><tbody>
-${d.map(p => `<tr data-id="${p.id}"><td><input name="nama" value="${esc(p.nama)}"></td><td>${esc(p.username)}</td>
+<div class="kartu"><b>Unduh akun guru</b>
+<p class="redup" style="margin:.3rem 0 .6rem">Password tersimpan teracak sehingga tidak bisa dilihat lagi. Untuk membagikan akun, buat <b>password baru</b> bagi guru yang dicentang — password lama mereka tidak berlaku lagi.</p>
+<div class="baris"><button class="btn utama" id="resetUnduh">Buat password baru untuk yang dicentang &amp; unduh Excel</button>
+<button class="btn" id="unduhDaftar">Unduh daftar username saja</button><span class="redup" id="jmlCentang"></span></div></div>
+<div class="tabel-wrap"><table><thead><tr><th><input type="checkbox" id="centangSemua" title="Centang semua guru"></th><th>Nama</th><th>Username</th><th>Peran</th><th>Wali kelas</th><th>Aktif</th><th>Password baru</th><th></th></tr></thead><tbody>
+${d.map(p => `<tr data-id="${p.id}"><td>${p.peran === 'admin' ? '' : `<input type="checkbox" class="centang" value="${p.id}">`}</td><td><input name="nama" value="${esc(p.nama)}"></td><td>${esc(p.username)}</td>
   <td><select name="peran"><option value="guru">Guru</option><option value="admin"${p.peran === 'admin' ? ' selected' : ''}>Admin</option></select></td><td>${esc(p.wali || '—')}</td>
   <td><input type="checkbox" name="aktif"${p.aktif === '1' ? ' checked' : ''}></td><td><input type="password" name="password" placeholder="kosongkan jika tetap" autocomplete="new-password"></td>
   <td><button class="btn kecil" data-simpan>Simpan</button></td></tr>`).join('')}</tbody></table></div>
 <h2>Tambah akun</h2><form class="baris" id="fT"><label>Nama lengkap <input name="nama" required></label><label>Username <input name="username" required autocomplete="off"></label>
 <label>Password <input type="password" name="password" required minlength="6" autocomplete="new-password"></label>
 <label>Peran <select name="peran"><option value="guru">Guru</option><option value="admin">Admin</option></select></label><button class="btn utama">Tambah</button></form>`;
+    const alamat = new URL('./', location.href).href;
+    const kopAkun = ['Akun Aplikasi Absensi ' + S.sekolah, 'Aplikasi lengkap: ' + alamat, 'Absen Harian (wali kelas): ' + alamat + 'harian/', 'Absen Mapel (guru mapel): ' + alamat + 'mapel/', 'Segera ganti password setelah login pertama (klik nama di kanan atas).'];
+    const hitungCentang = () => { const n = $$('.centang:checked').length; $('#jmlCentang').textContent = n ? n + ' guru dicentang' : 'centang guru di tabel (kotak paling kiri)'; $('#resetUnduh').disabled = !n; };
+    $('#centangSemua').onchange = (e) => { $$('.centang').forEach(c => c.checked = e.target.checked); hitungCentang(); };
+    $$('.centang').forEach(c => c.onchange = hitungCentang); hitungCentang();
+    $('#unduhDaftar').onclick = () => unduhExcel(`daftar-akun-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Username', 'Peran', 'Wali kelas', 'Aktif']]
+      .concat(d.map(p => [p.nama, p.username, p.peran, p.wali || '', p.aktif === '1' ? 'ya' : 'tidak'])) }, { 'Akun Guru': kopAkun.slice(0, 4) });
+    $('#resetUnduh').onclick = () => {
+      const ids = $$('.centang:checked').map(c => c.value);
+      if (!confirm(`Buat password baru untuk ${ids.length} guru?\n\nPassword lama mereka TIDAK BERLAKU lagi. Bagikan file Excel yang diunduh ke masing-masing guru.`)) return;
+      aksi($('#resetUnduh'), async () => {
+        const r = await Api.panggil('pengguna_reset_massal', { ids });
+        await unduhExcel(`akun-guru-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Username', 'Password', 'Wali kelas']].concat(r.akun.map(a => [a.nama, a.username, a.password, a.wali])) }, { 'Akun Guru': kopAkun });
+        pesan(r.pesan + ' File Excel sudah diunduh.');
+      });
+    };
     $$('[data-simpan]').forEach(b => b.onclick = () => { const tr = b.closest('tr'); aksi(b, async () => {
       pesan((await Api.panggil('pengguna_ubah', { id: tr.dataset.id, nama: $('[name=nama]', tr).value, peran: $('[name=peran]', tr).value, aktif: $('[name=aktif]', tr).checked, password: $('[name=password]', tr).value })).pesan); route();
     }); });
@@ -868,12 +889,17 @@ ${d.data.map(l => `<tr><td>${esc(l.waktu)}</td><td>${esc(l.nama)}</td><td>${l.je
       aksi($('button', f), async () => { pesan((await Api.panggil('akun_password', { lama: f.lama.value, baru: f.baru.value })).pesan); f.reset(); }); };
   } };
 
+  // Aplikasi lengkap hanya untuk admin; guru diarahkan ke aplikasi kamera
+  function arahkanGuru() {
+    if (S && S.user.peran !== 'admin') { location.replace(S.user.wali.length ? 'harian/' : 'mapel/'); return true; }
+    return false;
+  }
   // ---------- Mulai ----------
   async function mulai() {
     window.addEventListener('hashchange', route);
     if (!Api.ambilToken()) return keLogin();
     document.body.innerHTML = '<div class="isi">' + memuat('Menghubungkan ke server…') + '</div>';
-    try { S = await Api.panggil('awal'); route(); }
+    try { S = await Api.panggil('awal'); if (arahkanGuru()) return; route(); }
     catch (e) { if (!S) keLogin(Api.ambilToken() ? e.message : ''); }
   }
 
