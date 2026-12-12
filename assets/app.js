@@ -61,10 +61,10 @@ const App = (() => {
   function menuItems() {
     const wali = isAdmin() || S.user.wali.length > 0;
     const m = [['dasbor', 'Dasbor'], ['absen-mapel', 'Absen Mapel']];
-    if (wali) m.push(['harian', 'Absensi Harian'], ['rekap', 'Rekap Harian']);
+    if (wali) m.push(['@wali.html', 'Absen Pagi'], ['harian', 'Absensi Harian'], ['rekap', 'Rekap Harian']);
     m.push(['rekap-mapel', 'Rekap Mapel']);
     if (wali) m.push(['bolos', 'Laporan Bolos'], ['siswa', 'Siswa'], ['wajah', 'Data Wajah']);
-    if (isAdmin()) m.push(['rombel', 'Rombel'], ['mapel', 'Mapel'], ['pengguna', 'Guru & Akun'], ['libur', 'Hari Libur'], ['wa', 'Pesan WA'], ['pengaturan', 'Pengaturan']);
+    if (isAdmin()) m.push(['jadwal', 'Jadwal'], ['rombel', 'Rombel'], ['mapel', 'Mapel'], ['pengguna', 'Guru & Akun'], ['libur', 'Hari Libur'], ['wa', 'Pesan WA'], ['pengaturan', 'Pengaturan']);
     return m;
   }
   function kerangka(nama, judul) {
@@ -74,7 +74,7 @@ const App = (() => {
 <header class="atas"><div class="atas-isi">
   <a class="merek" href="#/dasbor">Absensi <span>${esc(S.sekolah)}</span></a>
   <div class="akun"><a href="#/akun">${esc(S.user.nama)}</a> · <a href="#" id="keluar">Keluar</a></div></div>
-  <nav class="menu">${menuItems().map(([h, t]) => `<a href="#/${h}"${h === nama ? ' class="aktif"' : ''}>${t}</a>`).join('')}</nav>
+  <nav class="menu">${menuItems().map(([h, t]) => `<a href="${h[0] === '@' ? h.slice(1) : '#/' + h}"${h === nama ? ' class="aktif"' : ''}>${t}</a>`).join('')}</nav>
 </header>
 <main class="isi"><h1>${esc(judul)}</h1><div id="halaman">${memuat()}</div></main>`;
     tetap.forEach(x => document.body.appendChild(x));
@@ -103,6 +103,7 @@ const App = (() => {
         const r = await Api.panggil('login', { username: f.username.value, password: f.password.value });
         Api.simpanToken(r.token);
         S = r;
+        if (new URLSearchParams(location.search).get('lanjut') === 'wali') { location.href = 'wali.html'; return; }
         if (!location.hash || location.hash === '#/') location.hash = '#/dasbor'; else route();
       } catch (er) { keLogin(er.message); }
     };
@@ -120,6 +121,27 @@ const App = (() => {
     catch (e) { el.innerHTML = `<div class="flash err">${esc(e.message)}</div>`; }
   }
 
+
+  // ---------- Jadwal mengajar ----------
+  const HARI_NAMA = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+  const jamTeks = (j) => `Jam ke ${esc(j.jam_ke)}${j.mulai ? ` <small class="redup">(${esc(j.mulai)}–${esc(j.selesai)})</small>` : ''}`;
+  function urlAbsenJadwal(j, tgl) {
+    return j.sesi_id ? `#/absen-mapel?sesi=${j.sesi_id}&tanggal=${tgl}`
+      : `#/absen-mapel?tanggal=${tgl}&rombel=${j.rombel_id}&mapel=${j.mapel_id}&jam_ke=${encodeURIComponent(j.jam_ke)}&buka=1`;
+  }
+  async function isiJadwalSaya(wadah, tgl, judulKosong) {
+    const d = await Api.panggil('jadwal_saya', { tanggal: tgl }, { diam: true });
+    if (!d.jadwal.length) { wadah.innerHTML = `<p class="redup">${judulKosong || 'Tidak ada jadwal mengajar pada ' + tglIndo(tgl, true) + '.'}</p>`; return d; }
+    const kini = new Date().toTimeString().slice(0, 5);
+    wadah.innerHTML = `${d.libur ? `<div class="flash info">${esc(d.libur)}</div>` : ''}<div class="tabel-wrap"><table><thead><tr><th>Jam</th><th>Kelas</th><th>Mapel</th><th>Status</th><th></th></tr></thead><tbody>
+${d.jadwal.map(j => {
+  const berlangsung = tgl === hariIni() && j.mulai && j.mulai <= kini && kini <= j.selesai;
+  return `<tr${berlangsung ? ' style="background:#eef8f3"' : ''}><td>${jamTeks(j)}${berlangsung ? ' <span class="label ok">sekarang</span>' : ''}</td><td><b>${esc(j.rombel)}</b></td><td>${esc(j.mapel)}</td>
+  <td>${j.sesi_id ? `<span class="label ok">✓ sudah diabsen</span>${j.tidak ? ` <small>${j.tidak} tidak hadir</small>` : ''}` : '<span class="label gagal">belum</span>'}</td>
+  <td><a class="btn kecil${j.sesi_id ? '' : ' utama'}" href="${urlAbsenJadwal(j, tgl)}">${j.sesi_id ? 'Buka' : 'Absen'}</a></td></tr>`; }).join('')}</tbody></table></div>`;
+    return d;
+  }
+
   // =====================================================================
   // HALAMAN
   // =====================================================================
@@ -131,7 +153,10 @@ const App = (() => {
     const d = await Api.panggil('dasbor', { tanggal: tgl });
     const j = { total: 0, H: 0, T: 0, S: 0, I: 0, A: 0, belum: 0 };
     d.rombel.forEach(r => Object.keys(j).forEach(k => j[k] += r[k] || 0));
-    el.innerHTML = `
+    const tombolPagi = S.user.wali.length || isAdmin() ? `<div class="kartu" style="display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;justify-content:space-between">
+  <div><b>Absen pagi wali kelas</b><br><span class="redup">Arahkan kamera HP ke siswa, yang dikenali otomatis tercatat hadir.</span></div>
+  <a class="btn utama" href="wali.html" style="padding:.7rem 1.2rem">📷 Mulai Absen Pagi</a></div>` : '';
+    el.innerHTML = tombolPagi + `
 <form class="baris" id="fTgl"><label>Tanggal <input type="date" name="tanggal" value="${tgl}"></label>
   <span class="redup">${tglIndo(tgl, true)}${d.libur ? ' · ' + esc(d.libur) : ''}</span></form>
 ${d.rombel.length ? `<div class="grid">
@@ -143,13 +168,11 @@ ${d.rombel.length ? `<div class="grid">
 ${d.rombel.map(r => `<tr><td><b>${esc(r.nama)}</b></td><td class="num">${r.total}</td><td class="num">${r.H}</td><td class="num">${r.T}</td><td class="num">${r.S}</td><td class="num">${r.I}</td><td class="num">${r.A}</td><td class="num">${r.belum}</td>
   <td>${bar(r.total ? Math.round(100 * r.H / r.total) : 0)}</td><td class="num">${r.berwajah}/${r.total}</td><td><a class="btn kecil" href="#/harian?rombel=${r.id}&tanggal=${tgl}">Lihat</a></td></tr>`).join('')}
 </tbody></table></div>` : (isAdmin() ? '<div class="flash info">Belum ada siswa. Mulai dari menu <b>Siswa → Impor siswa</b>.</div>' : '')}
-<h2>Absensi mapel saya hari ini</h2>
-${d.sesi.length ? `<div class="tabel-wrap"><table><thead><tr><th>Jam ke</th><th>Rombel</th><th>Mapel</th><th></th></tr></thead><tbody>
-${d.sesi.map(s => `<tr><td>${esc(s.jam_ke)}</td><td>${esc(s.rombel)}</td><td>${esc(s.mapel)}</td><td><a class="btn kecil" href="#/absen-mapel?sesi=${s.id}&tanggal=${s.tanggal}">Buka</a></td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="redup">Belum ada. <a href="#/absen-mapel">Isi absensi mapel</a></p>'}
+<h2>Jadwal mengajar saya hari ini</h2><div id="jadwalSaya">${memuat()}</div>
 ${d.kiosk_token ? `<h2>Kiosk tablet</h2><div class="kartu"><p>Buka alamat ini di tablet absensi (Chrome → ⋮ → Tambahkan ke layar utama):</p>
 <p><input readonly style="width:100%" value="${esc(urlKiosk(d.kiosk_token))}" onclick="this.select()"></p></div>` : ''}`;
     $('#fTgl input').onchange = (e) => pergi('#/dasbor?tanggal=' + e.target.value);
+    isiJadwalSaya($('#jadwalSaya'), hariIni(), 'Tidak ada jadwal mengajar hari ini. <a href="#/absen-mapel">Buka Absen Mapel</a>').catch(e => $('#jadwalSaya').innerHTML = `<p class="redup">${esc(e.message)}</p>`);
   } };
 
   // ---------- Absensi harian (wali kelas) ----------
@@ -202,14 +225,17 @@ ${d.siswa.map((s, i) => `<tr data-id="${s.id}"><td>${i + 1}</td><td>${s.foto ? `
       if (d.sesi) { tgl = d.sesi.tanggal; rid = d.sesi.rombel_id; mid = d.sesi.mapel_id; jam = d.sesi.jam_ke; }
     }
     const kunci = d && d.sesi ? ' disabled' : '';
-    el.innerHTML = `
+    const tglJadwal = p.tgl_jadwal || hariIni();
+    el.innerHTML = `${!d ? `<div class="kartu"><div class="baris" style="margin-bottom:.6rem"><b style="font-size:1.05rem">Jadwal mengajar saya</b>
+  <label>Tanggal <input type="date" id="tglJadwal" value="${tglJadwal}" max="${hariIni()}"></label></div><div id="jadwalSaya">${memuat()}</div></div>
+<details${p.manual ? ' open' : ''}><summary class="redup" style="margin-bottom:.6rem">Absen di luar jadwal (mis. menggantikan guru lain)</summary>` : `<p><a class="btn kecil" href="#/absen-mapel">‹ Kembali ke jadwal</a></p>`}
 <form class="baris" id="fSesi">
   <label>Tanggal <input type="date" name="tanggal" value="${tgl}" max="${hariIni()}"${kunci}></label>
   <label>Rombel <select name="rombel" required${kunci}>${opsiRombel(S.rombel, rid, ['', '— pilih —'])}</select></label>
   <label>Mapel <select name="mapel" required${kunci}>${opsiMapel(mid)}</select></label>
   <label>Jam ke <input name="jam_ke" value="${esc(jam)}" placeholder="mis. 1-2" size="6"${kunci}></label>
-  ${d && d.sesi ? '<a class="btn" href="#/absen-mapel">Pertemuan baru</a>' : '<button class="btn utama">Buka daftar siswa</button>'}
-</form>
+  ${d && d.sesi ? '' : '<button class="btn utama">Buka daftar siswa</button>'}
+</form>${!d ? '</details>' : ''}
 ${d ? `<p class="redup">Status awal mengikuti absen datang hari itu: siswa yang belum absen datang ditandai <b>A</b>. Ubah hanya siswa yang tidak mengikuti pelajaran (mis. <b>I</b> + keterangan "kegiatan OSIS"), lalu simpan.</p>
 <form id="fMapel"><div class="tabel-wrap"><table><thead><tr><th>No</th><th>Nama</th><th>Absen datang</th><th>Status di mapel</th><th>Keterangan</th></tr></thead><tbody>
 ${d.siswa.map((s, i) => `<tr data-id="${s.id}"><td>${i + 1}</td><td>${esc(s.nama)}</td>
@@ -229,6 +255,10 @@ ${d.sesi ? ' <button type="button" class="btn bahaya kecil" id="hapusSesi">Hapus
       }); };
       const hs = $('#hapusSesi');
       if (hs) hs.onclick = () => { if (confirm('Hapus absensi mapel pertemuan ini?')) aksi(hs, async () => { pesan((await Api.panggil('sesi_hapus', { sesi_id: d.sesi.id, tanggal: tgl })).pesan); pergi('#/absen-mapel'); }); };
+    }
+    if (!d) {
+      $('#tglJadwal').onchange = (e) => pergi('#/absen-mapel?tgl_jadwal=' + e.target.value);
+      isiJadwalSaya($('#jadwalSaya'), tglJadwal).catch(e => $('#jadwalSaya').innerHTML = `<p class="redup">${esc(e.message)}</p>`);
     }
     const rw = await Api.panggil('sesi_riwayat', {}, { diam: true });
     $('#riwayat').innerHTML = `<div class="tabel-wrap"><table><thead><tr><th>Tanggal</th><th>Jam ke</th><th>Rombel</th><th>Mapel</th><th class="num">Tidak hadir</th><th></th></tr></thead><tbody>
@@ -567,6 +597,170 @@ ${S.mapel.map(m => `<tr data-id="${m.id}"><td><input type="number" name="urut" v
     $('#fM').onsubmit = (e) => { e.preventDefault(); aksi($('button.utama', e.target), async () => segar(await Api.panggil('mapel_simpan', { list: $$('tr[data-id]', e.target).map(tr => ({ id: tr.dataset.id, urut: $('[name=urut]', tr).value, nama: $('[name=nama]', tr).value })) }))); };
     $$('[data-hapus]').forEach(b => b.onclick = () => { if (confirm('Hapus mapel ini?')) aksi(b, async () => segar(await Api.panggil('mapel_hapus', { id: b.dataset.hapus }))); });
     $('#fT').onsubmit = (e) => { e.preventDefault(); aksi($('button', e.target), async () => segar(await Api.panggil('mapel_tambah', { nama: e.target.nama.value }))); };
+  } };
+
+  // ---------- Jadwal mengajar (admin) ----------
+  const SINGKATAN_MAPEL = {
+    'pai&bp': 'Pendidikan Agama dan Budi Pekerti', pai: 'Pendidikan Agama dan Budi Pekerti', pp: 'Pendidikan Pancasila', ppkn: 'Pendidikan Pancasila',
+    'b.indo': 'Bahasa Indonesia', 'b.indo_tl': 'Bahasa Indonesia Tingkat Lanjut', mat: 'Matematika', mtk: 'Matematika', mat_tl: 'Matematika Tingkat Lanjut',
+    'b.ingg': 'Bahasa Inggris', 'b.ing': 'Bahasa Inggris', 'b.ingg_tl': 'Bahasa Inggris Tingkat Lanjut', 'b.sunda': 'Bahasa Sunda', 'b.arab': 'Bahasa Arab',
+    ipa: 'IPA', ips: 'IPS', ipa_fis: 'IPA Fisika', ipa_kim: 'IPA Kimia', ipa_bio: 'IPA Biologi',
+    ips_sej: 'IPS Sejarah', ips_geo: 'IPS Geografi', ips_eko: 'IPS Ekonomi', ips_sos: 'IPS Sosiologi',
+    fis: 'Fisika', kim: 'Kimia', bio: 'Biologi', eko: 'Ekonomi', geo: 'Geografi', sos: 'Sosiologi', sej: 'Sejarah', sej_tl: 'Sejarah Tingkat Lanjut',
+    pjok: 'Pendidikan Jasmani, Olahraga, dan Kesehatan', seni: 'Seni Budaya', sbk: 'Seni Budaya', informatika: 'Informatika', inf: 'Informatika',
+    kka: 'Koding dan Kecerdasan Artifisial', pkwu: 'Prakarya dan Kewirausahaan', btq: "Baca Tulis Al-Qur'an", qurdits: "Al-Qur'an Hadits",
+    bk: 'Bimbingan Konseling',
+  };
+  const hurufSaja = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const GELAR = new Set('s spd sag spdi sm ssi ssn spsi shum hum mm mpd mmpd msi mag mh sh se st skom skm ssos sip sh ag pd h hj dr drs dra ir m s1 s2 lc'.split(' '));
+  function tokenNama(n) {
+    const depan = String(n || '').split(',')[0];
+    return depan.toLowerCase().split(/[\s.]+/).map(t => t.replace(/[^a-z]/g, '')).filter(t => t.length > 1 && !GELAR.has(t));
+  }
+  function cocokGuru(namaPdf, guru) {
+    const a = tokenNama(namaPdf); if (!a.length) return '';
+    let terbaik = null, skor = 0, kembar = false;
+    guru.forEach(g => {
+      const b = tokenNama(g.nama); if (!b.length) return;
+      const sama = a.filter(t => b.includes(t)).length;
+      const s = sama / Math.max(a.length, b.length);
+      if (s > skor) { skor = s; terbaik = g; kembar = false; } else if (s === skor && s > 0) kembar = true;
+    });
+    return terbaik && skor >= 0.5 && !kembar ? terbaik.id : '';
+  }
+  const kunciRombel = (n) => String(n || '').toUpperCase().replace(/\bXII\b/g, '12').replace(/\bXI\b/g, '11').replace(/\bX\b/g, '10').match(/\d+/g)?.join('-') || '';
+  const ingatPeta = () => { try { return JSON.parse(localStorage.getItem('peta_jadwal') || '{}'); } catch (e) { return {}; } };
+
+  HAL.jadwal = { judul: 'Jadwal Mengajar', f: async (el, p) => {
+    if (!isAdmin()) throw new Error('Menu ini untuk admin.');
+    const tgl = p.tanggal || hariIni();
+    el.innerHTML = `<div class="kartu"><p><b>Unggah jadwal dari PDF</b> — file <i>Jadwal Per Guru</i> hasil aSc Timetables. Jadwal lama akan diganti seluruhnya; jadwal berulang setiap minggu.</p>
+<p class="baris"><label class="btn utama" style="cursor:pointer">📄 Pilih file PDF jadwal<input type="file" id="filePdf" accept="application/pdf,.pdf" hidden></label> <span id="statusPdf" class="redup"></span></p></div>
+<div id="petaJadwal"></div>
+<h2>Pemantauan absen mapel</h2>
+<form class="baris" id="fPantau"><label>Tanggal <input type="date" name="tanggal" value="${tgl}" max="${hariIni()}"></label>
+<label><input type="checkbox" name="belum"${p.belum ? ' checked' : ''}> hanya yang belum diabsen</label></form>
+<div id="pantau">${memuat()}</div>
+<h2>Jadwal tersimpan</h2><div id="semua">${memuat()}</div>`;
+
+    // ----- pemantauan -----
+    const fp = $('#fPantau');
+    fp.onchange = () => pergi(`#/jadwal?tanggal=${fp.tanggal.value}${fp.belum.checked ? '&belum=1' : ''}`);
+    Api.panggil('jadwal_pantau', { tanggal: tgl }, { diam: true }).then(d => {
+      const list = d.jadwal.filter(j => !p.belum || !j.sesi_id);
+      const sudah = d.jadwal.filter(j => j.sesi_id).length;
+      $('#pantau').innerHTML = !d.jadwal.length ? `<p class="redup">Tidak ada jadwal pada ${tglIndo(tgl, true)}.</p>` : `${d.libur ? `<div class="flash info">${esc(d.libur)}</div>` : ''}
+<p><b>${sudah}</b> dari <b>${d.jadwal.length}</b> jadwal sudah diabsen guru pada ${tglIndo(tgl, true)}.</p>
+<div class="tabel-wrap"><table><thead><tr><th>Jam</th><th>Kelas</th><th>Mapel</th><th>Guru</th><th>Status</th></tr></thead><tbody>
+${list.map(j => `<tr><td>${jamTeks(j)}</td><td>${esc(j.rombel)}</td><td>${esc(j.mapel)}</td><td>${esc(j.guru)}</td>
+<td>${j.sesi_id ? `<a class="label ok" href="#/absen-mapel?sesi=${j.sesi_id}&tanggal=${tgl}">✓ sudah</a>` : '<span class="label gagal">belum</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+    }).catch(e => $('#pantau').innerHTML = `<p class="redup">${esc(e.message)}</p>`);
+
+    // ----- seluruh jadwal -----
+    Api.panggil('jadwal_pantau', { semua: 1 }, { diam: true }).then(d => {
+      if (!d.jadwal.length) { $('#semua').innerHTML = '<p class="redup">Belum ada jadwal. Unggah PDF jadwal di atas.</p>'; return; }
+      const guru = [...new Set(d.jadwal.map(j => j.guru))].sort();
+      const kelas = [...new Set(d.jadwal.map(j => j.rombel))].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+      $('#semua').innerHTML = `<form class="baris" id="fSaring"><label>Guru <select name="guru"><option value="">Semua</option>${guru.map(g => `<option>${esc(g)}</option>`).join('')}</select></label>
+<label>Kelas <select name="kelas"><option value="">Semua</option>${kelas.map(g => `<option>${esc(g)}</option>`).join('')}</select></label>
+<button type="button" class="btn kecil" id="unduhJadwal">Unduh Excel</button> <span class="redup">${d.jadwal.length} jadwal, ${guru.length} guru</span></form><div id="tabelJadwal"></div>`;
+      const fs = $('#fSaring');
+      const tampil = () => {
+        const l = d.jadwal.filter(j => (!fs.guru.value || j.guru === fs.guru.value) && (!fs.kelas.value || j.rombel === fs.kelas.value));
+        $('#tabelJadwal').innerHTML = `<div class="tabel-wrap"><table><thead><tr><th>Hari</th><th>Jam</th><th>Kelas</th><th>Mapel</th><th>Guru</th></tr></thead><tbody>
+${l.map(j => `<tr><td>${HARI_NAMA[j.hari]}</td><td>${jamTeks(j)}</td><td>${esc(j.rombel)}</td><td>${esc(j.mapel)}</td><td>${esc(j.guru)}</td></tr>`).join('')}</tbody></table></div>`;
+      };
+      fs.onchange = tampil; tampil();
+      $('#unduhJadwal').onclick = () => unduhExcel('jadwal-mengajar.xlsx', { Jadwal: [['Hari', 'Jam ke', 'Mulai', 'Selesai', 'Kelas', 'Mapel', 'Guru']]
+        .concat(d.jadwal.map(j => [HARI_NAMA[j.hari], j.jam_ke, j.mulai, j.selesai, j.rombel, j.mapel, j.guru])) });
+    }).catch(e => $('#semua').innerHTML = `<p class="redup">${esc(e.message)}</p>`);
+
+    // ----- unggah PDF -----
+    $('#filePdf').onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      const st = $('#statusPdf');
+      try {
+        st.textContent = 'Membaca PDF…';
+        await Promise.all([muatSkrip('assets/pdf.min.js'), muatSkrip('assets/jadwal-pdf.js')]);
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'assets/pdf.worker.min.js';
+        const hasil = await bacaJadwalPdf(new Uint8Array(await file.arrayBuffer()), pdfjsLib);
+        if (!hasil.entri.length) throw new Error('Tidak ada jadwal yang terbaca. Pastikan file adalah PDF "Jadwal Per Guru" dari aSc Timetables.');
+        st.textContent = `Terbaca ${hasil.entri.length} jadwal dari file ${file.name}.`;
+        const [guru, rombel] = await Promise.all([Api.panggil('guru_list'), Api.panggil('rombel_list')]);
+        tampilPeta(hasil, guru, rombel);
+      } catch (err) { st.textContent = ''; pesan(err.message, 'err'); }
+      e.target.value = '';
+    };
+
+    function tampilPeta(hasil, guru, rombel) {
+      const lama = ingatPeta();
+      const daftarGuru = [...new Set(hasil.entri.map(x => x.guru))].sort();
+      const daftarMapel = [...new Set(hasil.entri.map(x => x.mapel))].sort();
+      const daftarKelas = [...new Set(hasil.entri.map(x => x.rombel))].sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+      const jml = (k, v) => hasil.entri.filter(x => x[k] === v).length;
+      const petaMapelNama = {}; S.mapel.forEach(m => petaMapelNama[hurufSaja(m.nama)] = m.id);
+      const tebakMapel = (kode) => {
+        const l = lama.mapel && lama.mapel[kode];
+        if (l && (l === 'x' || l.startsWith('+') || S.mapel.some(m => m.id === l))) return l;
+        const nama = SINGKATAN_MAPEL[kode.toLowerCase()] || kode;
+        return petaMapelNama[hurufSaja(nama)] || petaMapelNama[hurufSaja(kode)] || ('+' + nama);
+      };
+      const tebakGuru = (n) => { const l = lama.guru && lama.guru[n]; return l && (l === 'x' || guru.some(g => g.id === l)) ? l : cocokGuru(n, guru); };
+      const kr = {}; rombel.forEach(r => kr[kunciRombel(r.nama)] = r.id);
+      const tebakKelas = (k) => { const l = lama.kelas && lama.kelas[k]; return l && (l === 'x' || rombel.some(r => r.id === l)) ? l : (kr[kunciRombel(k)] || ''); };
+      const opsiGuru = (pilih) => `<option value="">— pilih guru —</option><option value="x"${pilih === 'x' ? ' selected' : ''}>(abaikan)</option>` + guru.map(g => `<option value="${g.id}"${pilih === g.id ? ' selected' : ''}>${esc(g.nama)}</option>`).join('');
+      const opsiM = (kode, pilih) => { const baru = pilih.startsWith('+') ? pilih.slice(1) : (SINGKATAN_MAPEL[kode.toLowerCase()] || kode);
+        return `<option value="+${esc(baru)}"${pilih.startsWith('+') ? ' selected' : ''}>➕ buat mapel baru: ${esc(baru)}</option><option value="x"${pilih === 'x' ? ' selected' : ''}>(abaikan)</option>` +
+          S.mapel.map(m => `<option value="${m.id}"${pilih === m.id ? ' selected' : ''}>${esc(m.nama)}</option>`).join(''); };
+      const opsiK = (pilih) => `<option value="">— pilih kelas —</option><option value="x"${pilih === 'x' ? ' selected' : ''}>(abaikan)</option>` + rombel.map(r => `<option value="${r.id}"${pilih === r.id ? ' selected' : ''}>${esc(r.nama)}</option>`).join('');
+      const gBelum = daftarGuru.filter(n => !tebakGuru(n)).length, kBelum = daftarKelas.filter(k => !tebakKelas(k)).length;
+
+      $('#petaJadwal').innerHTML = `<h2>Cocokkan data jadwal</h2>
+<p class="redup">Nama guru, mata pelajaran, dan kelas di PDF dicocokkan otomatis dengan data aplikasi. Periksa yang berwarna kuning, lalu tekan <b>Simpan jadwal</b>.</p>
+${hasil.peringatan.length ? `<div class="flash info">${hasil.peringatan.map(esc).join('<br>')}</div>` : ''}
+<form id="fPeta">
+<details open><summary><b>Guru (${daftarGuru.length})</b>${gBelum ? ` — <span class="label gagal">${gBelum} belum cocok</span>` : ' — semua cocok ✓'}</summary>
+<div class="tabel-wrap"><table><thead><tr><th>Nama di PDF</th><th class="num">Jadwal</th><th>Akun guru di aplikasi</th></tr></thead><tbody>
+${daftarGuru.map(n => { const v = tebakGuru(n); return `<tr${v ? '' : ' style="background:#fff7df"'}><td>${esc(n)}</td><td class="num">${jml('guru', n)}</td><td><select data-peta="guru" data-k="${esc(n)}">${opsiGuru(v)}</select></td></tr>`; }).join('')}
+</tbody></table></div></details>
+<details open><summary><b>Mata pelajaran (${daftarMapel.length})</b></summary>
+<div class="tabel-wrap"><table><thead><tr><th>Kode di PDF</th><th class="num">Jadwal</th><th>Mapel di aplikasi</th></tr></thead><tbody>
+${daftarMapel.map(k => { const v = tebakMapel(k); return `<tr${v.startsWith('+') ? ' style="background:#fff7df"' : ''}><td>${esc(k)}</td><td class="num">${jml('mapel', k)}</td><td><select data-peta="mapel" data-k="${esc(k)}">${opsiM(k, v)}</select></td></tr>`; }).join('')}
+</tbody></table></div></details>
+<details${kBelum ? ' open' : ''}><summary><b>Kelas (${daftarKelas.length})</b>${kBelum ? ` — <span class="label gagal">${kBelum} belum cocok</span>` : ' — semua cocok ✓'}</summary>
+<div class="tabel-wrap"><table><thead><tr><th>Kelas di PDF</th><th class="num">Jadwal</th><th>Rombel di aplikasi</th></tr></thead><tbody>
+${daftarKelas.map(k => { const v = tebakKelas(k); return `<tr${v ? '' : ' style="background:#fff7df"'}><td>${esc(k)}</td><td class="num">${jml('rombel', k)}</td><td><select data-peta="kelas" data-k="${esc(k)}">${opsiK(v)}</select></td></tr>`; }).join('')}
+</tbody></table></div></details>
+<p><button class="btn utama">Simpan jadwal</button> <button type="button" class="btn" id="batalPeta">Batal</button> <span id="ringkasPeta" class="redup"></span></p></form>`;
+
+      const f = $('#fPeta');
+      const bacaPeta = () => { const m = { guru: {}, mapel: {}, kelas: {} }; $$('[data-peta]', f).forEach(s => m[s.dataset.peta][s.dataset.k] = s.value); return m; };
+      const susun = () => {
+        const m = bacaPeta(); const rows = []; let lewat = 0;
+        hasil.entri.forEach(x => {
+          const g = m.guru[x.guru], mp = m.mapel[x.mapel], k = m.kelas[x.rombel];
+          if (!g || g === 'x' || !mp || mp === 'x' || !k || k === 'x') { lewat++; return; }
+          const a = x.ke[0], b = x.ke[x.ke.length - 1];
+          rows.push({ guru_id: g, guru_pdf: x.guru, hari: x.hari, jam_ke: a === b ? String(a) : a + '-' + b,
+            mulai: (hasil.periode[a] || {}).mulai || '', selesai: (hasil.periode[b] || {}).selesai || '', rombel_id: k,
+            mapel_id: mp.startsWith('+') ? '' : mp, mapel_baru: mp.startsWith('+') ? mp.slice(1) : '' });
+        });
+        return { m, rows, lewat };
+      };
+      const ringkas = () => { const s = susun(); $('#ringkasPeta').textContent = `${s.rows.length} jadwal akan disimpan` + (s.lewat ? `, ${s.lewat} dilewati (guru/kelas belum dipilih atau diabaikan)` : ''); };
+      f.onchange = (e) => { const tr = e.target.closest('tr'); if (tr) tr.style.background = e.target.value && !e.target.value.startsWith('+') ? '' : '#fff7df'; ringkas(); };
+      ringkas();
+      $('#batalPeta').onclick = () => { $('#petaJadwal').innerHTML = ''; $('#statusPdf').textContent = ''; };
+      f.onsubmit = (e) => { e.preventDefault(); const s = susun();
+        if (!s.rows.length) return pesan('Belum ada jadwal yang bisa disimpan. Pilih guru dan kelasnya.', 'err');
+        if (!confirm(`Simpan ${s.rows.length} jadwal mengajar? Jadwal lama akan diganti.`)) return;
+        aksi($('button.utama', f), async () => {
+          const r = await Api.panggil('jadwal_simpan', { rows: s.rows });
+          try { localStorage.setItem('peta_jadwal', JSON.stringify(s.m)); } catch (er) { /* abaikan */ }
+          pesan(r.pesan); S = await Api.panggil('awal'); pergi('#/jadwal');
+        });
+      };
+    }
   } };
 
   // ---------- Guru & akun ----------
