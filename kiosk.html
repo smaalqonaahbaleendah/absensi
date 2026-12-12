@@ -236,21 +236,26 @@ async function langkah() {
     if (sudah.has(String(m.id))) { panduan(`${m.nama.split(' ')[0]}, Anda sudah absen hari ini`, 'warn'); return; }
     if (cfg.kedip) {
       state = 'kedip';
-      kedip = { siswa: m, mulai: Date.now(), dasar: Wajah.ear(f.landmarks), tutup: false, hilang: 0, cx: box.x + box.width / 2, lebar: box.width };
-      panduan(`${m.nama.split(' ')[0]}, silakan kedipkan mata`, 'ok');
+      kedip = { siswa: m, mulai: Date.now(), dasar: Wajah.ear(f.landmarks), tutup: false, hilang: 0, riwayat: [], cx: box.x + box.width / 2, lebar: box.width };
+      panduan(`${m.nama.split(' ')[0]}, pejamkan mata sebentar lalu buka`, 'ok');
     } else absen(m);
   } else if (state === 'kedip') {
     const f = await Wajah.fa.detectSingleFace(video, opsi()).withFaceLandmarks();
-    const k = kedip;
-    if (Date.now() - k.mulai > 6000) { state = 'cari'; calon = null; cocokBeruntun = 0; panduan('Kedipan tidak terdeteksi, ulangi lagi', 'warn'); return; }
-    if (!f) { if (++k.hilang > 6) { state = 'cari'; calon = null; } return; }
+    const k = kedip, kini = Date.now();
+    if (kini - k.mulai > 9000) { state = 'cari'; calon = null; cocokBeruntun = 0; panduan('Kedipan tidak terdeteksi. Coba pejamkan mata 1 detik, lalu buka.', 'warn'); return; }
+    if (!f) { if (++k.hilang > 8) { state = 'cari'; calon = null; } return; }
+    k.hilang = 0;
     const box = f.detection.box;
-    if (Math.abs(box.x + box.width / 2 - k.cx) > k.lebar * 0.5) { state = 'cari'; calon = null; cocokBeruntun = 0; return; }
-    Wajah.gambarKotak(lapis, video, box, '#3ddc97', 'Kedipkan mata');
+    if (Math.abs(box.x + box.width / 2 - k.cx) > k.lebar * 0.5) { state = 'cari'; calon = null; cocokBeruntun = 0; return; } // orang berganti
     const e = Wajah.ear(f.landmarks);
-    k.dasar = Math.max(k.dasar * 0.97, e);
-    if (!k.tutup && e < k.dasar * 0.72) k.tutup = true;
-    else if (k.tutup && e > k.dasar * 0.85) {
+    // nilai "mata terbuka" = nilai tertinggi dalam 1,5 detik terakhir
+    k.riwayat.push({ t: kini, e }); k.riwayat = k.riwayat.filter(x => kini - x.t < 1500);
+    const buka = Math.max(...k.riwayat.map(x => x.e));
+    if (!k.tutup) {
+      if (e < buka * 0.78) { k.tutup = true; k.tutupSaat = kini; panduan('Bagus… sekarang buka mata', 'ok'); }
+      else Wajah.gambarKotak(lapis, video, box, '#3ddc97', 'Pejamkan mata sebentar');
+    } else if (e > buka * 0.86 || (kini - k.tutupSaat > 2500 && e > buka * 0.8)) {
+      // Pastikan orang yang berkedip masih orang yang sama
       const ulang = await Wajah.fa.detectSingleFace(video, opsi()).withFaceLandmarks().withFaceDescriptor();
       const m = ulang && cocokkan(ulang.descriptor);
       if (m && m.id === k.siswa.id) absen(m); else { state = 'cari'; calon = null; cocokBeruntun = 0; }
