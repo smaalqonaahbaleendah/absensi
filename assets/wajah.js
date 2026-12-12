@@ -1,12 +1,12 @@
 // Fungsi bersama untuk pendaftaran wajah dan kiosk.
 const Wajah = (() => {
   const fa = window.faceapi;
-  const dasar = 'assets/models';
+  const dasar = (window.DASAR || '') + 'assets/models';
   let backend = '';
 
   // Pilih mesin hitung: WebGL (GPU, tercepat) → WASM → CPU
   async function siapkanBackend() {
-    try { fa.tf.setWasmPaths?.(new URL('assets/wasm/', location.href).href); } catch (e) {}
+    try { fa.tf.setWasmPaths?.(new URL((window.DASAR || '') + 'assets/wasm/', location.href).href); } catch (e) {}
     for (const b of ['webgl', 'wasm', 'cpu']) {
       try { if (await fa.tf.setBackend(b)) { await fa.tf.ready(); backend = b; return b; } } catch (e) {}
     }

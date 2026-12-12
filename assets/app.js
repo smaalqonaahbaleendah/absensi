@@ -103,7 +103,7 @@ const App = (() => {
         const r = await Api.panggil('login', { username: f.username.value, password: f.password.value });
         Api.simpanToken(r.token);
         S = r;
-        if (new URLSearchParams(location.search).get('lanjut') === 'wali') { location.href = 'wali.html'; return; }
+        if (new URLSearchParams(location.search).get('lanjut') === 'wali') { location.href = 'harian/'; return; }
         if (!location.hash || location.hash === '#/') location.hash = '#/dasbor'; else route();
       } catch (er) { keLogin(er.message); }
     };
@@ -138,7 +138,7 @@ ${d.jadwal.map(j => {
   const berlangsung = tgl === hariIni() && j.mulai && j.mulai <= kini && kini <= j.selesai;
   return `<tr${berlangsung ? ' style="background:#eef8f3"' : ''}><td>${jamTeks(j)}${berlangsung ? ' <span class="label ok">sekarang</span>' : ''}</td><td><b>${esc(j.rombel)}</b></td><td>${esc(j.mapel)}</td>
   <td>${j.sesi_id ? `<span class="label ok">✓ sudah diabsen</span>${j.tidak ? ` <small>${j.tidak} tidak hadir</small>` : ''}` : '<span class="label gagal">belum</span>'}</td>
-  <td><a class="btn kecil${j.sesi_id ? '' : ' utama'}" href="${urlAbsenJadwal(j, tgl)}">${j.sesi_id ? 'Buka' : 'Absen'}</a></td></tr>`; }).join('')}</tbody></table></div>`;
+  <td style="white-space:nowrap">${tgl === hariIni() ? `<a class="btn kecil utama" href="mapel/?j=${j.id}" title="Absen dengan kamera">📷</a> ` : ''}<a class="btn kecil${j.sesi_id || tgl === hariIni() ? '' : ' utama'}" href="${urlAbsenJadwal(j, tgl)}">${j.sesi_id ? 'Buka' : 'Absen'}</a></td></tr>`; }).join('')}</tbody></table></div>`;
     return d;
   }
 
@@ -153,7 +153,11 @@ ${d.jadwal.map(j => {
     const d = await Api.panggil('dasbor', { tanggal: tgl });
     const j = { total: 0, H: 0, T: 0, S: 0, I: 0, A: 0, belum: 0 };
     d.rombel.forEach(r => Object.keys(j).forEach(k => j[k] += r[k] || 0));
-    el.innerHTML = `
+    const urlApp = (m) => new URL(m + '/', location.href).href;
+    el.innerHTML = `<details class="kartu"><summary><b>📱 Pasang aplikasi absen di HP</b> <span class="redup">— ikon Absen Harian &amp; Absen Mapel yang langsung membuka kamera</span></summary>
+<p>Buka alamat berikut di <b>Chrome HP</b>, login sekali, lalu ketuk <b>⋮ → Tambahkan ke layar utama / Instal aplikasi</b>. Ikon akan muncul di HP seperti aplikasi biasa.</p>
+<div class="baris"><a class="btn utama" href="harian/">📷 Absen Harian</a><span class="redup">untuk wali kelas:</span><input readonly value="${esc(urlApp('harian'))}" onclick="this.select()" style="flex:1;min-width:14rem"></div>
+<div class="baris"><a class="btn" style="background:#1d4f91;color:#fff;border-color:#1d4f91" href="mapel/">📷 Absen Mapel</a><span class="redup">untuk guru mapel:</span><input readonly value="${esc(urlApp('mapel'))}" onclick="this.select()" style="flex:1;min-width:14rem"></div></details>
 <form class="baris" id="fTgl"><label>Tanggal <input type="date" name="tanggal" value="${tgl}"></label>
   <span class="redup">${tglIndo(tgl, true)}${d.libur ? ' · ' + esc(d.libur) : ''}</span></form>
 ${d.rombel.length ? `<div class="grid">
@@ -183,7 +187,7 @@ ${d.kiosk_token ? `<h2>Kiosk tablet</h2><div class="kartu"><p>Buka alamat ini di
     el.innerHTML = `
 <form class="baris" id="fPilih"><label>Rombel <select name="rombel">${opsiRombel(kelola, rid)}</select></label>
   <label>Tanggal <input type="date" name="tanggal" value="${tgl}" max="${hariIni()}"></label><span class="redup">${tglIndo(tgl, true)}</span>
-  ${tgl === hariIni() && !d.libur ? `<a class="btn utama" href="wali.html?rombel=${rid}" style="margin-left:auto">📷 Absen dengan kamera</a>` : ''}</form>
+  ${tgl === hariIni() && !d.libur ? `<a class="btn utama" href="harian/?rombel=${rid}" style="margin-left:auto">📷 Absen dengan kamera</a>` : ''}</form>
 ${d.libur ? `<div class="flash info">${esc(d.libur)}. Absensi pada hari ini tidak dihitung di rekap.</div>` : ''}
 <p class="redup">Siswa yang absen lewat wajah otomatis tercatat <b>H</b> beserta jam datangnya. Di sini wali kelas mengisi Sakit/Izin/Alpa atau mengoreksi. Pilih <b>—</b> untuk menghapus catatan.</p>
 ${belum && tgl <= hariIni() ? `<div class="kartu" style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:center"><span><b>${belum}</b> siswa belum tercatat.</span>
