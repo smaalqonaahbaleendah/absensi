@@ -19,8 +19,8 @@ const App = (() => {
   }
   const memuat = (t = 'Memuat data…') => `<div class="memuat">${esc(t)}</div>`;
   const opsiRombel = (list, pilih, awal) => (awal ? `<option value="${esc(awal[0])}">${esc(awal[1])}</option>` : '') +
-    list.map(r => `<option value="${r.id}"${String(pilih) === r.id ? ' selected' : ''}>${esc(r.nama)}</option>`).join('');
-  const opsiMapel = (pilih) => '<option value="">— pilih —</option>' + S.mapel.map(m => `<option value="${m.id}"${String(pilih) === m.id ? ' selected' : ''}>${esc(m.nama)}</option>`).join('');
+    list.map(r => `<option value="${esc(r.id)}"${String(pilih) === r.id ? ' selected' : ''}>${esc(r.nama)}</option>`).join('');
+  const opsiMapel = (pilih) => '<option value="">— pilih —</option>' + S.mapel.map(m => `<option value="${esc(m.id)}"${String(pilih) === m.id ? ' selected' : ''}>${esc(m.nama)}</option>`).join('');
   const pilihSt = (nama, nilai, daftar = ['H', 'S', 'I', 'A'], kosong = false) =>
     `<span class="pilih-st">${(kosong ? [''] : []).concat(daftar).map(v => { const id = nama.replace(/\W/g, '_') + v; return `<input type="radio" id="${id}" name="${nama}" value="${v}"${(nilai || '') === v ? ' checked' : ''}><label for="${id}">${v || '—'}</label>`; }).join('')}</span>`;
   const bar = (pct) => `<div class="bar" title="${pct}%"><i style="width:${pct}%"></i></div>`;
@@ -56,6 +56,8 @@ const App = (() => {
     });
     XLSX.writeFile(wb, namaFile.replace(/[^\w.\-]+/g, '_'));
   }
+  // Untuk tombol "Unduh": tampilkan pesan bila gagal (mis. pustaka Excel tidak termuat), jangan diam saja.
+  const unduh = (...a) => unduhExcel(...a).catch(e => pesan(e.message, 'err'));
 
   // ---------- Kerangka halaman ----------
   function menuItems() {
@@ -252,7 +254,9 @@ ${d.sesi ? ' <button type="button" class="btn bahaya kecil" id="hapusSesi">Hapus
     f.onsubmit = (e) => { e.preventDefault(); pergi(`#/absen-mapel?tanggal=${f.tanggal.value}&rombel=${f.rombel.value}&mapel=${f.mapel.value}&jam_ke=${encodeURIComponent(f.jam_ke.value.trim())}&buka=1`); };
     if (d) {
       $('#fMapel').onsubmit = (e) => { e.preventDefault(); aksi($('button', e.target), async () => {
-        const data = $$('tr[data-id]', e.target).map(tr => ({ id: tr.dataset.id, st: $('input[type=radio]:checked', tr).value, ket: $('[name=ket]', tr).value }));
+        const data = $$('tr[data-id]', e.target).map(tr => ({ id: tr.dataset.id, st: ($('input[type=radio]:checked', tr) || {}).value || '', ket: $('[name=ket]', tr).value }));
+        const kosong = data.filter(x => !x.st).length;
+        if (kosong) throw new Error(`${kosong} siswa belum dipilih statusnya (H/S/I/A). Lengkapi dulu lalu simpan.`);
         const r = await Api.panggil('sesi_simpan', d.sesi ? { sesi_id: d.sesi.id, tanggal: tgl, data } : { tanggal: tgl, rombel_id: rid, mapel_id: mid, jam_ke: jam, data });
         pesan(r.pesan); pergi(`#/absen-mapel?sesi=${r.sesi_id}&tanggal=${tgl}`);
       }); };
@@ -303,7 +307,7 @@ ${rw.map(s => `<tr><td>${tglIndo(s.tanggal, true)}</td><td>${esc(s.jam_ke)}</td>
           : [['No', 'NISN', 'NIS', 'Nama', 'L/P', 'Hadir', 'Terlambat (kali)', 'Total menit terlambat', 'Sakit', 'Izin', 'Alpa', '% Hadir']].concat(rb.siswa.map((s, i) => [i + 1, s.nisn, s.nis, s.nama, s.jk, s.H, s.T, s.menit, s.S, s.I, s.A + s.kosong, s.pct]));
         atas[rb.nama] = ['Rekap Absensi Harian ' + S.sekolah, 'Rombel: ' + rb.nama, `Periode: ${tglIndo(dari)} s.d. ${tglIndo(sampai)} (${E.length} hari efektif)`, 'Alpa termasuk hari tanpa catatan absensi.'];
       });
-      unduhExcel(`rekap-harian-${rid === 'semua' ? 'semua' : namaRombel(rid)}-${dari}-${sampai}.xlsx`, sh, atas);
+      aksi(x, () => unduhExcel(`rekap-harian-${rid === 'semua' ? 'semua' : namaRombel(rid)}-${dari}-${sampai}.xlsx`, sh, atas));
     };
   } };
 
@@ -335,7 +339,7 @@ ${rw.map(s => `<tr><td>${tglIndo(s.tanggal, true)}</td><td>${esc(s.jam_ke)}</td>
       const rows = tampil === 'pertemuan'
         ? [['No', 'NISN', 'Nama'].concat(d.sesi.map(x => x.tanggal.slice(8) + '/' + x.tanggal.slice(5, 7) + (x.jam_ke ? ' j' + x.jam_ke : '')), ['H', 'S', 'I', 'A'])].concat(d.siswa.map((s, i) => [i + 1, s.nisn, s.nama].concat(s.per, [s.H, s.S, s.I, s.A])))
         : [['No', 'NISN', 'Nama', 'Hadir', 'Sakit', 'Izin', 'Alpa', '% Hadir']].concat(d.siswa.map((s, i) => [i + 1, s.nisn, s.nama, s.H, s.S, s.I, s.A, s.pct]));
-      unduhExcel(`rekap-${mp}-${rb}-${dari}-${sampai}.xlsx`, { [rb]: rows }, { [rb]: ['Rekap Absensi Mapel ' + S.sekolah, `Mapel: ${mp} · Rombel: ${rb}`, `Periode: ${tglIndo(dari)} s.d. ${tglIndo(sampai)} (${d.sesi.length} pertemuan)`] });
+      aksi($('#xls'), () => unduhExcel(`rekap-${mp}-${rb}-${dari}-${sampai}.xlsx`, { [rb]: rows }, { [rb]: ['Rekap Absensi Mapel ' + S.sekolah, `Mapel: ${mp} · Rombel: ${rb}`, `Periode: ${tglIndo(dari)} s.d. ${tglIndo(sampai)} (${d.sesi.length} pertemuan)`] }));
     };
   } };
 
@@ -354,10 +358,10 @@ ${rw.map(s => `<tr><td>${tglIndo(s.tanggal, true)}</td><td>${esc(s.jam_ke)}</td>
     $('#hasil').innerHTML = d.data.length ? `<h2>Ringkasan per siswa</h2><div class="tabel-wrap"><table><thead><tr><th>Nama</th><th>Rombel</th><th class="num">Alpa di mapel</th><th class="num">Izin di mapel</th></tr></thead><tbody>
 ${ringkas.map(s => `<tr><td>${esc(s.nama)}</td><td>${esc(s.rombel)}</td><td class="num">${s.A}</td><td class="num">${s.I}</td></tr>`).join('')}</tbody></table></div>
 <h2>Rincian</h2><div class="tabel-wrap"><table><thead><tr><th>Tanggal</th><th>Jam ke</th><th>Nama</th><th>Rombel</th><th>Mapel</th><th>Status</th><th>Keterangan</th></tr></thead><tbody>
-${d.data.map(x => `<tr><td>${tglIndo(x.tanggal, true)}</td><td>${esc(x.jam_ke)}</td><td>${esc(x.nama)}</td><td>${esc(x.rombel)}</td><td>${esc(x.mapel)}</td><td><span class="st ${x.st}">${x.st}</span></td><td>${esc(x.ket)}</td></tr>`).join('')}</tbody></table></div>`
+${d.data.map(x => `<tr><td>${tglIndo(x.tanggal, true)}</td><td>${esc(x.jam_ke)}</td><td>${esc(x.nama)}</td><td>${esc(x.rombel)}</td><td>${esc(x.mapel)}</td><td><span class="st ${esc(x.st)}">${esc(x.st)}</span></td><td>${esc(x.ket)}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="flash ok">Tidak ada siswa yang tercatat tidak mengikuti pelajaran padahal hadir di sekolah.</div>';
     const x = $('#xls'); x.disabled = !d.data.length;
-    x.onclick = () => unduhExcel(`laporan-bolos-${dari}-${sampai}.xlsx`, {
+    x.onclick = () => unduh(`laporan-bolos-${dari}-${sampai}.xlsx`, {
       Ringkasan: [['Nama', 'Rombel', 'Alpa di mapel', 'Izin di mapel']].concat(ringkas.map(s => [s.nama, s.rombel, s.A, s.I])),
       Rincian: [['Tanggal', 'Jam ke', 'Nama', 'Rombel', 'Mapel', 'Status', 'Keterangan']].concat(d.data.map(x2 => [x2.tanggal, x2.jam_ke, x2.nama, x2.rombel, x2.mapel, x2.st, x2.ket])),
     }, { Ringkasan: ['Laporan Bolos Jam Pelajaran ' + S.sekolah, `Periode: ${tglIndo(dari)} s.d. ${tglIndo(sampai)}`] });
@@ -392,7 +396,7 @@ ${adm ? '<p class="redup">Untuk siswa lulus, pindah, atau keluar, pakai <b>Nonak
     const f = $('#fS');
     f.onsubmit = (e) => { e.preventDefault(); pergi(`#/siswa?rombel=${f.rombel.value}&cari=${encodeURIComponent(f.cari.value)}${f.nonaktif && f.nonaktif.checked ? '&nonaktif=1' : ''}`); };
     f.rombel.onchange = () => f.requestSubmit();
-    $('#xls').onclick = () => unduhExcel(`data-siswa-${hariIni()}.xlsx`, { Siswa: [['id', 'nisn', 'nis', 'nama', 'jk', 'kelas', 'nama_ortu', 'hp_ortu']].concat(data.map(s => [s.id, s.nisn, s.nis, s.nama, s.jk, s.kelas, s.nama_ortu, s.hp_ortu])) });
+    $('#xls').onclick = () => unduh(`data-siswa-${hariIni()}.xlsx`, { Siswa: [['id', 'nisn', 'nis', 'nama', 'jk', 'kelas', 'nama_ortu', 'hp_ortu']].concat(data.map(s => [s.id, s.nisn, s.nis, s.nama, s.jk, s.kelas, s.nama_ortu, s.hp_ortu])) });
     if (adm) {
       $('#semua').onchange = (e) => $$('.pilih').forEach(c => c.checked = e.target.checked);
       $('#aksiM').onchange = (e) => $('#lTujuan').hidden = e.target.value !== 'pindah';
@@ -430,7 +434,7 @@ ${adm ? '<p class="redup">Untuk siswa lulus, pindah, atau keluar, pakai <b>Nonak
     $('#fE').onsubmit = (e) => { e.preventDefault(); const f = e.target; aksi($('button', f), async () => {
       const r = await Api.panggil('siswa_simpan', { id: p.id || '', nama: f.nama.value, nisn: f.nisn.value, nis: f.nis.value, jk: f.jk ? f.jk.value : s.jk,
         rombel_id: f.rombel_id ? f.rombel_id.value : s.rombel_id, nama_ortu: f.nama_ortu.value, hp_ortu: f.hp_ortu.value, aktif: f.aktif ? f.aktif.checked : true });
-      pesan(r.pesan); history.back();
+      pesan(r.pesan); pergi('#/siswa' + (s.rombel_id && isAdmin() ? '?rombel=' + encodeURIComponent(s.rombel_id) : ''));
     }); };
     if ($('#hapus')) $('#hapus').onclick = () => { if (confirm(`Hapus PERMANEN ${s.nama} beserta data wajahnya? Untuk siswa lulus/pindah, lebih baik hilangkan centang "Siswa aktif".`)) aksi($('#hapus'), async () => { pesan((await Api.panggil('siswa_massal', { ids: [s.id], jenis: 'hapus' })).pesan); pergi('#/siswa'); }); };
     if ($('#hapusWajah')) $('#hapusWajah').onclick = () => { if (confirm('Hapus semua data wajah siswa ini?')) aksi($('#hapusWajah'), async () => { pesan((await Api.panggil('wajah_hapus', { siswa_id: s.id })).pesan); route(); }); };
@@ -517,7 +521,7 @@ ${g.baru.length ? `<div class="kartu"><b>Akun guru baru</b> <span class="redup">
 <div class="tabel-wrap"><table><thead><tr><th>Nama</th><th>Jenis</th><th>Username</th><th>Password awal</th></tr></thead><tbody>
 ${g.baru.map(a => `<tr><td>${esc(a.nama)}</td><td>${esc(a.jenis)}</td><td><b>${esc(a.username)}</b></td><td><code>${esc(a.password)}</code></td></tr>`).join('')}</tbody></table></div></div>` : ''}` : ''}
 <p><a class="btn" href="#/siswa">Lihat data siswa</a> <a class="btn" href="#/rombel">Lihat rombel & wali kelas</a> <a class="btn" href="#/pengguna">Guru & Akun</a></p>`;
-      if (g && g.baru.length) $('#unduhAkun').onclick = () => unduhExcel(`akun-guru-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Jenis', 'Username', 'Password awal']].concat(g.baru.map(a => [a.nama, a.jenis, a.username, a.password])) },
+      if (g && g.baru.length) $('#unduhAkun').onclick = () => unduh(`akun-guru-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Jenis', 'Username', 'Password awal']].concat(g.baru.map(a => [a.nama, a.jenis, a.username, a.password])) },
         { 'Akun Guru': ['Akun Aplikasi Absensi ' + S.sekolah, 'Alamat: ' + new URL('./', location.href).href, 'Segera ganti password setelah login pertama.'] });
       f.reset();
     }); };
@@ -674,7 +678,7 @@ ${list.map(j => `<tr><td>${jamTeks(j)}</td><td>${esc(j.rombel)}</td><td>${esc(j.
 ${l.map(j => `<tr><td>${HARI_NAMA[j.hari]}</td><td>${jamTeks(j)}</td><td>${esc(j.rombel)}</td><td>${esc(j.mapel)}</td><td>${esc(j.guru)}</td></tr>`).join('')}</tbody></table></div>`;
       };
       fs.onchange = tampil; tampil();
-      $('#unduhJadwal').onclick = () => unduhExcel('jadwal-mengajar.xlsx', { Jadwal: [['Hari', 'Jam ke', 'Mulai', 'Selesai', 'Kelas', 'Mapel', 'Guru']]
+      $('#unduhJadwal').onclick = () => unduh('jadwal-mengajar.xlsx', { Jadwal: [['Hari', 'Jam ke', 'Mulai', 'Selesai', 'Kelas', 'Mapel', 'Guru']]
         .concat(d.jadwal.map(j => [HARI_NAMA[j.hari], j.jam_ke, j.mulai, j.selesai, j.rombel, j.mapel, j.guru])) });
     }).catch(e => $('#semua').innerHTML = `<p class="redup">${esc(e.message)}</p>`);
 
@@ -787,16 +791,18 @@ ${d.map(p => `<tr data-id="${p.id}"><td>${p.peran === 'admin' ? '' : `<input typ
     const hitungCentang = () => { const n = $$('.centang:checked').length; $('#jmlCentang').textContent = n ? n + ' guru dicentang' : 'centang guru di tabel (kotak paling kiri)'; $('#resetUnduh').disabled = !n; };
     $('#centangSemua').onchange = (e) => { $$('.centang').forEach(c => c.checked = e.target.checked); hitungCentang(); };
     $$('.centang').forEach(c => c.onchange = hitungCentang); hitungCentang();
-    $('#unduhDaftar').onclick = () => unduhExcel(`daftar-akun-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Username', 'Peran', 'Wali kelas', 'Aktif']]
+    $('#unduhDaftar').onclick = () => unduh(`daftar-akun-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Username', 'Peran', 'Wali kelas', 'Aktif']]
       .concat(d.map(p => [p.nama, p.username, p.peran, p.wali || '', p.aktif === '1' ? 'ya' : 'tidak'])) }, { 'Akun Guru': kopAkun.slice(0, 4) });
     $('#resetUnduh').onclick = () => {
       const ids = $$('.centang:checked').map(c => c.value);
       if (!confirm(`Buat password baru untuk ${ids.length} guru?\n\nPassword lama mereka TIDAK BERLAKU lagi. Bagikan file Excel yang diunduh ke masing-masing guru.`)) return;
       aksi($('#resetUnduh'), async () => {
+        // Muat pustaka Excel DULU: bila gagal, password lama belum diganti dan guru tetap bisa login.
+        await muatSkrip('assets/xlsx.full.min.js');
         const r = await Api.panggil('pengguna_reset_massal', { ids });
         await unduhExcel(`akun-guru-${hariIni()}.xlsx`, { 'Akun Guru': [['Nama', 'Username', 'Password', 'Wali kelas']].concat(r.akun.map(a => [a.nama, a.username, a.password, a.wali])) }, { 'Akun Guru': kopAkun });
         pesan(r.pesan + ' File Excel sudah diunduh.');
-      });
+      }).then(hitungCentang); // aksi() mengaktifkan tombol lagi; sesuaikan dengan jumlah centang
     };
     $$('[data-simpan]').forEach(b => b.onclick = () => { const tr = b.closest('tr'); aksi(b, async () => {
       pesan((await Api.panggil('pengguna_ubah', { id: tr.dataset.id, nama: $('[name=nama]', tr).value, peran: $('[name=peran]', tr).value, aktif: $('[name=aktif]', tr).checked, password: $('[name=password]', tr).value })).pesan); route();
@@ -895,8 +901,20 @@ ${d.data.map(l => `<tr><td>${esc(l.waktu)}</td><td>${esc(l.nama)}</td><td>${l.je
     return false;
   }
   // ---------- Mulai ----------
+  // Data dasar (termasuk S.hari_ini) hanya diambil saat login/buka aplikasi.
+  // Bila tab dibiarkan terbuka melewati tengah malam, ambil ulang supaya "hari ini" ikut berganti.
+  let tglDimuat = hariIniLokal();
+  function cekGantiHari(gambarUlang) {
+    if (!S || hariIniLokal() === tglDimuat) return;
+    tglDimuat = hariIniLokal();
+    Api.panggil('awal', {}, { diam: true }).then(r => { S = r; if (gambarUlang) route(); }).catch(() => { tglDimuat = ''; });
+  }
+
   async function mulai() {
     window.addEventListener('hashchange', route);
+    // Saat tab kembali dibuka: perbarui data & tampilan. Selama tab terbuka: cek tiap menit tanpa mengganggu form.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cekGantiHari(true); });
+    setInterval(() => cekGantiHari(false), 60000);
     if (!Api.ambilToken()) return keLogin();
     document.body.innerHTML = '<div class="isi">' + memuat('Menghubungkan ke server…') + '</div>';
     try { S = await Api.panggil('awal'); if (arahkanGuru()) return; route(); }

@@ -12,17 +12,24 @@ const Api = (() => {
     if (sibuk <= 0 && el) el.remove();
   }
 
+  // Aksi yang hanya membaca data: aman diulang otomatis bila koneksi putus.
+  // Aksi yang menyimpan/mengubah data TIDAK diulang, supaya tidak tersimpan dua kali
+  // bila server sebenarnya sudah sempat memproses permintaan pertama.
+  const AKSI_BACA = /^(awal|login|dasbor|jadwal_saya|jadwal_pantau|sesi_riwayat|wa_log|wajah_ringkas|wajah_rombel|kiosk_data|rekap_\w+|\w+_list|\w+_get)$/;
+
   async function panggil(aksi, data = {}, opsi = {}) {
     if (!window.API_URL || /GANTI_DENGAN/.test(window.API_URL)) throw new Error('Alamat server belum diatur. Isi API_URL di file config.js.');
     if (!opsi.diam) tandaSibuk(1);
     try {
       let r;
+      const bolehUlang = AKSI_BACA.test(aksi);
       for (let coba = 0; ; coba++) {
         try {
           // text/plain supaya tidak perlu izin CORS tambahan dari Google
           r = await fetch(window.API_URL, { method: 'POST', body: JSON.stringify(Object.assign({ aksi, token: ambilToken() }, data)), redirect: 'follow' });
           break;
         } catch (e) {
+          if (!bolehUlang) throw new Error('Koneksi ke server terputus. Data mungkin sudah tersimpan: muat ulang halaman dan periksa dulu sebelum mencoba lagi.');
           if (coba >= 1) throw new Error('Tidak bisa terhubung ke server. Periksa internet lalu coba lagi.');
           await new Promise(s => setTimeout(s, 1500));
         }
